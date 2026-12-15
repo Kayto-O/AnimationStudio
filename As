@@ -59,12 +59,15 @@ local function new(class, props, parent)
 	return o
 end
 
--- Shared slider drag helper.
--- Touch: relative drag (the knob never jumps to the spot you touch, it only follows your finger).
--- Mouse: clicking the rail still jumps to the click point, then drags.
+                             
+                                                                                                                    
+                                                                                 
+                                                                       
 local UIH = {}
 function UIH.slider(hit, rail, getRatio, setRatio, onBegin, onEnd)
-	local active, startX, startRatio
+	local active, startX, startY, startRatio, dragging
+	local SLOP_X, SLOP_Y = 12, 8                                                                 
+	hit.Active = false                                                    
 	local function isPress(i)
 		return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
 	end
@@ -74,14 +77,28 @@ function UIH.slider(hit, rail, getRatio, setRatio, onBegin, onEnd)
 	hit.InputBegan:Connect(function(input)
 		if active or not isPress(input) then return end
 		active = input
-		startX, startRatio = input.Position.X, getRatio()
-		if onBegin then onBegin() end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then setRatio(ratioAt(input.Position.X)) end
+		startX, startY, startRatio = input.Position.X, input.Position.Y, getRatio()
+		dragging = input.UserInputType == Enum.UserInputType.MouseButton1
+		if dragging then
+			if onBegin then onBegin() end
+			setRatio(ratioAt(input.Position.X))
+		end
 	end)
 	track(uis.InputChanged:Connect(function(input)
 		if not active then return end
 		if active.UserInputType == Enum.UserInputType.Touch then
 			if input ~= active then return end
+			if not dragging then
+				local dx, dy = math.abs(input.Position.X - startX), math.abs(input.Position.Y - startY)
+				if dy > SLOP_Y and dy >= dx then
+					active = nil                                         
+				elseif dx > SLOP_X and dx > dy * 1.5 then
+					dragging = true
+					startX, startRatio = input.Position.X, getRatio()                                             
+					if onBegin then onBegin() end
+				end
+				return
+			end
 			setRatio(math.clamp(startRatio + (input.Position.X - startX) / math.max(rail.AbsoluteSize.X, 1), 0, 1))
 		elseif input.UserInputType == Enum.UserInputType.MouseMovement then
 			setRatio(ratioAt(input.Position.X))
@@ -92,6 +109,8 @@ function UIH.slider(hit, rail, getRatio, setRatio, onBegin, onEnd)
 		local done = input == active or (active.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1)
 		if not done then return end
 		active = nil
+		                                                                               
+		if not dragging and onBegin then onBegin() end
 		if onEnd then onEnd() end
 	end))
 end
@@ -364,7 +383,7 @@ local presetList = loadJSON(PRESETS_FILE)
 local scriptSettings = loadJSON(SETTINGS_FILE)
 local lastPackData = loadJSON(LAST_PACK_FILE)
 
--- Import Emote Studio preferences once, without overwriting Animation Studio settings.
+                                                                                       
 do
 	local oldEmoteSettings = loadJSON("FeEmote_Settings.json")
 	for _, key in ipairs({"emoteSpeed", "guiScale", "loopEmote", "stopOnMove", "sitEnabled", "sitHeight", "sitEmote", "wheelIconX"}) do
@@ -391,8 +410,11 @@ if scriptSettings.sitEnabled == nil then scriptSettings.sitEnabled = true end
 if type(scriptSettings.sitHeight) ~= "number" then scriptSettings.sitHeight = 0 end
 if scriptSettings.wheelSide ~= "Left" then scriptSettings.wheelSide = "Right" end
 if scriptSettings.wheelMin == nil then scriptSettings.wheelMin = false end
+if scriptSettings.emoteVertical == nil then scriptSettings.emoteVertical = false end
+if scriptSettings.animVertical == nil then scriptSettings.animVertical = false end
+if scriptSettings.antiLag == nil then scriptSettings.antiLag = false end
 
--- Advanced playback (ported from Vexro Emotes): applied to emotes only.
+                                                                        
 local PLAYBACK_DEFAULTS = {
 	playStart = 0, playWeight = 1, playFadeIn = 0.1, playFadeOut = 0.1,
 	highPriority = true, stopOthers = false,
@@ -410,8 +432,8 @@ local function playSetting(key)
 	return value == true
 end
 
--- Bump this when the update log changes. The log only opens by itself the first time a new version runs.
-local SCRIPT_VERSION = "1.3.5"
+                                                                                                         
+local SCRIPT_VERSION = "1.3.6"
 
 local function saveSettings() saveJSON(SETTINGS_FILE, scriptSettings) end
 
@@ -422,19 +444,19 @@ local function createEmoteModule()
 	local HISTORY_FILE = "FeEmote_History.json"
 	local cacheFile = loadJSON(CACHE_FILE)
 	local hadMainCache = next(cacheFile) ~= nil
-	local NEW_FILE = "emote_animation_cache_new.json" -- emotes fetched in game (small, cheap to save)
+	local NEW_FILE = "emote_animation_cache_new.json"                                                 
 	local newCache = loadJSON(NEW_FILE)
 	for key, list in pairs(newCache) do
 		if cacheFile[key] == nil then cacheFile[key] = list end
 	end
 
-	-- Load the prebuilt emote cache from GitHub (only adds missing emotes, never overwrites your own cache)
+	                                                                                                        
 	local EMOTE_CACHE_URL = "https://raw.githubusercontent.com/Kayto-O/AnimationStudio/refs/heads/main/Emotes"
 	task.spawn(function()
-		task.wait(4) -- let the UI finish building before the heavy work
+		task.wait(4)                                                    
 		local ok, body = pcall(function() return game:HttpGet(EMOTE_CACHE_URL) end)
 		if not ok or type(body) ~= "string" then return end
-		if scriptSettings.emoteCacheSize == #body and hadMainCache then return end -- same file as last run: skip decode
+		if scriptSettings.emoteCacheSize == #body and hadMainCache then return end                                      
 		local ok2, data = pcall(function() return hs:JSONDecode(body) end)
 		if not ok2 or type(data) ~= "table" then return end
 		local added, processed = 0, 0
@@ -576,7 +598,7 @@ local function createEmoteModule()
 			newCache[key], newDirty, failed[key] = serial, true, nil
 			flushNewCache()
 		else
-			failed[key] = true -- 2. do not auto-fetch a broken id again
+			failed[key] = true                                          
 		end
 		return tracks
 	end
@@ -858,6 +880,7 @@ local function createEmoteModule()
 		state.gen += 1
 		local current = state.track
 		state.track, state.id, state.name, state.sitPlaying, state.sitPendingId = nil, nil, nil, false, nil
+		state.loopOverride, state.eKey = nil, nil
 		state.paused = false
 		if current then pcall(function() current:Stop(fade or playSetting("playFadeOut")) end) end
 		notify()
@@ -872,14 +895,18 @@ local function createEmoteModule()
 		return animator, humanoid
 	end
 
-	local function loadTrack(animator, animation)
+	local function loadTrack(animator, animation, loopOverride)
 		local ok, result = pcall(function()
 			local own = Instance.new("Animation")
 			own.Name = "ESEmote"
 			own.AnimationId = animation.AnimationId
 			local trackObject = animator:LoadAnimation(own)
 			trackObject.Priority = playSetting("highPriority") and Enum.AnimationPriority.Action4 or Enum.AnimationPriority.Action
-			trackObject.Looped = scriptSettings.loopEmote and true or false
+			if loopOverride ~= nil then
+				trackObject.Looped = loopOverride and true or false
+			else
+				trackObject.Looped = scriptSettings.loopEmote and true or false
+			end
 			if playSetting("stopOthers") then
 				pcall(function()
 					for _, other in ipairs(animator:GetPlayingAnimationTracks()) do
@@ -906,7 +933,7 @@ local function createEmoteModule()
 		return nil
 	end
 
-	function M.playCharacter(id, name, callback, sitPlayback)
+	function M.playCharacter(id, name, callback, sitPlayback, loopOverride)
 		local animator, humanoid = characterAnimator()
 		if not animator or not humanoid then
 			if callback then callback(false, "No character found") end
@@ -925,6 +952,7 @@ local function createEmoteModule()
 		local previous = state.track
 		state.sitPendingId = sitPlayback and tostring(id) or nil
 		state.track, state.id, state.name, state.sitPlaying = nil, nil, nil, false
+		state.loopOverride, state.eKey = loopOverride, nil
 		state.paused = false
 		if previous then pcall(function() previous:Stop(0.1) end) end
 		notify()
@@ -934,7 +962,7 @@ local function createEmoteModule()
 				if #list > 0 then pcall(function() cp:PreloadAsync(list) end) end
 				if generation ~= state.gen then return end
 				for _, animation in ipairs(list) do
-					local played = loadTrack(animator, animation)
+					local played = loadTrack(animator, animation, loopOverride)
 					if generation ~= state.gen then
 						if played then pcall(function() played:Stop(0) end) end
 						return
@@ -982,7 +1010,7 @@ local function createEmoteModule()
 		if M.onSitChanged then pcall(M.onSitChanged) end
 	end
 
-	-- /e slots: replace the default chat emotes (/e wave, cheer, point, laugh) with any emote. R15 only.
+	                                                                                                     
 	M.E_SLOTS = {"wave", "cheer", "point", "laugh", "dance", "dance2", "dance3"}
 	local DEFAULT_E_IDS = {["507770239"] = true, ["507770677"] = true, ["507770453"] = true, ["507770818"] = true, ["507771019"] = true, ["507776043"] = true, ["507777268"] = true}
 	function M.getESlot(key)
@@ -997,6 +1025,19 @@ local function createEmoteModule()
 		saveSettings()
 		if M.onSlotsChanged then pcall(M.onSlotsChanged) end
 	end
+	                                                                                                   
+	function M.getELoop(key)
+		local loops = scriptSettings.eLoop
+		if type(loops) == "table" and loops[key] ~= nil then return loops[key] == true end
+		return key == "dance" or key == "dance2" or key == "dance3"
+	end
+	function M.setELoop(key, value)
+		if type(scriptSettings.eLoop) ~= "table" then scriptSettings.eLoop = {} end
+		scriptSettings.eLoop[key] = value and true or false
+		saveSettings()
+		                                                      
+		if state.track and state.eKey == key then state.loopOverride = value and true or false end
+	end
 	local function isDefaultEmoteTrack(trackObject, key)
 		local ok, id = pcall(function() return tostring(trackObject.Animation.AnimationId):match("%d+") end)
 		if ok and id and DEFAULT_E_IDS[id] then return true end
@@ -1008,20 +1049,61 @@ local function createEmoteModule()
 		local character = lp.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if not humanoid or humanoid.Health <= 0 or humanoid.RigType ~= Enum.HumanoidRigType.R15 then return false end
-		M.playCharacter(entry.Id, entry.Name)
-		-- silence the default emote that the chat command starts
+		M.playCharacter(entry.Id, entry.Name, nil, false, M.getELoop(key))
+		state.eKey = key
+		                                                                                               
 		task.spawn(function()
-			for _ = 1, 8 do
+			for _ = 1, 12 do
 				task.wait(0.05)
 				if not humanoid.Parent then return end
 				local animator = humanoid:FindFirstChildOfClass("Animator")
 				local playing = animator and animator:GetPlayingAnimationTracks() or humanoid:GetPlayingAnimationTracks()
 				for _, tr in ipairs(playing) do
-					if tr ~= state.track and isDefaultEmoteTrack(tr, key) then pcall(function() tr:Stop(0.1) end) end
+					if tr ~= state.track then
+						local isDefault = false
+						for _, slotKey in ipairs(M.E_SLOTS) do
+							if isDefaultEmoteTrack(tr, slotKey) then isDefault = true; break end
+						end
+						if isDefault then pcall(function() tr:Stop(0.1) end) end
+					end
 				end
 			end
 		end)
 		return true
+	end
+
+	                                                                                                          
+	local KNOWN_DEFAULT_EMOTES = {wave = true, point = true, dance = true, dance2 = true, dance3 = true, laugh = true, cheer = true, salute = true, stadium = true, tilt = true, shrug = true, hello = true}
+	function M.yieldToDefaultEmote(command)
+		if not state.track or state.sitPlaying then return end
+		if KNOWN_DEFAULT_EMOTES[command] then
+			M.stop(0.15)
+			return
+		end
+		                                                                                              
+		local character = lp.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+		if not animator then return end
+		local gen = state.gen
+		local before = {}
+		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do before[tr] = true end
+		task.spawn(function()
+			for _ = 1, 10 do
+				task.wait(0.05)
+				if gen ~= state.gen or not state.track then return end
+				if not animator.Parent then return end
+				for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+					if not before[tr] and tr ~= state.track then
+						local animation = tr.Animation
+						if animation and animation.Name ~= "ESEmote" and tr.Priority ~= Enum.AnimationPriority.Core and tr.Priority.Value >= Enum.AnimationPriority.Action.Value then
+							M.stop(0.15)
+							return
+						end
+					end
+				end
+			end
+		end)
 	end
 
 	local function adjustEmoteTrack(trackObject, wanted, wantedWeight, wantLoop)
@@ -1033,12 +1115,14 @@ local function createEmoteModule()
 
 	local cachedAnimator
 	local function applySpeed()
-		-- Nothing to do unless an emote is active (state.track is set for every emote we play).
+		                                                                                        
 		if not state.track then return end
 		local wanted = state.paused and 0 or math.clamp(tonumber(scriptSettings.emoteSpeed) or 1, 0, 50)
 		local wantedWeight = playSetting("playWeight")
 		local wantLoop = scriptSettings.loopEmote and true or false
-		pcall(adjustEmoteTrack, state.track, wanted, wantedWeight, wantLoop)
+		local ownLoop = wantLoop
+		if state.loopOverride ~= nil then ownLoop = state.loopOverride and true or false end
+		pcall(adjustEmoteTrack, state.track, wanted, wantedWeight, ownLoop)
 		if not (cachedAnimator and cachedAnimator.Parent) then
 			local character = lp.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -1067,7 +1151,7 @@ local function createEmoteModule()
 
 	local speedClock = 0
 	track(rs.Heartbeat:Connect(function(dt)
-		-- Speed/weight/loop only need to be re-asserted a few times per second, not every frame.
+		                                                                                         
 		speedClock += dt
 		if speedClock >= 0.15 then
 			speedClock = 0
@@ -1105,7 +1189,7 @@ local function createEmoteModule()
 	end))
 	if lp.Character then task.spawn(hookSit, lp.Character) end
 
-	-- Typing "sit" in chat (any case) sits the player down.
+	                                                        
 	local lastSitChat = 0
 	function M.sitPlayer()
 		local character = lp.Character
@@ -1113,18 +1197,24 @@ local function createEmoteModule()
 		if not humanoid or humanoid.Health <= 0 then return end
 		humanoid.Sit = true
 	end
-	local lastEChat = 0
+	local lastEChat, lastECmd = 0, nil
 	local function onChat(message)
 		local text = string.lower(tostring(message or "")):gsub("^%s+", ""):gsub("%s+$", "")
 		local eCommand = text:match("^/e%s+(%w+)") or text:match("^/emote%s+(%w+)")
 		if eCommand then
-			if M.getESlot(eCommand) and os.clock() - lastEChat >= 0.3 then
-				lastEChat = os.clock()
+			                                                                                             
+			if eCommand == lastECmd and os.clock() - lastEChat < 0.3 then return end
+			lastEChat, lastECmd = os.clock(), eCommand
+			if eCommand == "sit" then
+				M.sitPlayer()
+			elseif M.getESlot(eCommand) then
 				M.playESlot(eCommand)
+			else
+				M.yieldToDefaultEmote(eCommand)
 			end
 			return
 		end
-		-- "sit" alone, or "sit <anything>" (first word must be exactly "sit", so "situation" doesn't match)
+		                                                                                                    
 		if text ~= "sit" and not text:match("^sit%s") then return end
 		if os.clock() - lastSitChat < 0.3 then return end
 		lastSitChat = os.clock()
@@ -1152,7 +1242,7 @@ end
 
 local emoteApi = createEmoteModule()
 
--- Clean up the Focus / Reflections effects left by older versions.
+                                                                   
 do
 	local lighting = game:GetService("Lighting")
 	for _, stale in ipairs({"UgcFocusDOF", "UgcReflexBloom", "UgcReflexColor"}) do
@@ -1164,10 +1254,10 @@ do
 end
 
 task.spawn(function()
-	task.wait(3) -- let the UI finish building before the heavy work
+	task.wait(3)                                                    
 	local ok, body = pcall(function() return game:HttpGet(ANIM_CACHE_URL) end)
 	if not ok or type(body) ~= "string" then return end
-	if scriptSettings.animCacheSize == #body and next(fileCache) ~= nil then return end -- same file as last run: skip decode + save
+	if scriptSettings.animCacheSize == #body and next(fileCache) ~= nil then return end                                             
 	local ok2, data = pcall(function() return hs:JSONDecode(body) end)
 	if not ok2 or type(data) ~= "table" then return end
 	local added, processed = 0, 0
@@ -1410,8 +1500,8 @@ local currentMovementSpeed = 0
 
 local function getTargetSpeed(slot)
 	if scriptSettings.syncAnimation then
-		-- Let Roblox's default Animate controller manage Walk/Run playback speed.
-		-- Other animation tracks remain at their normal playback speed.
+		                                                                          
+		                                                                
 		if slot == "walkanimation" or slot == "runanimation" then
 			return nil
 		end
@@ -1426,7 +1516,7 @@ end
 local function applySpeed(track, slot)
 	if not track then return end
 	local speed = getTargetSpeed(slot)
-	-- A nil target means this track is intentionally left to Roblox's native controller.
+	                                                                                     
 	if speed == nil then return end
 	local currentSpeed
 	pcall(function() currentSpeed = track.Speed end)
@@ -1474,7 +1564,7 @@ local function getTrackSlot(tr)
 end
 
 local climbTrackDirections = setmetatable({}, {__mode = "k"})
--- getTrackSlot walks the Animate folders (GetDescendants + string work) when a track is not found by name; cache the answer per track
+                                                                                                                                      
 local trackSlotCache = setmetatable({}, {__mode = "k"})
 local function cachedTrackSlot(tr)
 	local entry = trackSlotCache[tr]
@@ -1539,7 +1629,7 @@ end
 local function applyTrackSpeed(tr)
 	local animation = tr and tr.Animation
 	if not animation then return end
-	-- leave Emote Studio's tracks alone: it controls their speed itself
+	                                                                    
 	if animation.Name == "ESEmote" then return end
 	local pName = animation.Parent and string.lower(animation.Parent.Name) or ""
 	local animationName = string.lower(animation.Name or "")
@@ -1601,7 +1691,7 @@ track(lp.CharacterAdded:Connect(function(character)
 	hookAnimator(character)
 end))
 if lp.Character then hookAnimator(lp.Character) end
-do -- ~10 times per second is plenty (new tracks are handled instantly by AnimationPlayed)
+do                                                                                        
 	local speedClock = 0
 	track(rs.Heartbeat:Connect(function(dt)
 		speedClock += dt
@@ -1896,7 +1986,7 @@ local function initAutoEquip(char)
             local idleAnimation = idleFolder:FindFirstChild("Animation1") or idleFolder:FindFirstChildWhichIsA("Animation")
             if not idleAnimation then idleFolder:WaitForChild("Animation1", 5) end
         end
-        captureOriginalAnimate(char, animate) -- re-check once the idle animations have loaded
+        captureOriginalAnimate(char, animate)                                                 
         task.wait(0.75)
         if char ~= lp.Character or human.Health <= 0 then return end
 
@@ -2457,7 +2547,7 @@ stroke(mf, C.stroke, 1, 0.35)
 local topLine = new("Frame", {Size = UDim2.new(1, 0, 0, s(2)), BackgroundColor3 = C.accent2, BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 3}, mf)
 
 local top = new("Frame", {Name = "Top", Size = UDim2.new(1, 0, 0, TOPH), BackgroundTransparency = 1, Active = true}, mf)
--- Mode switch: one compact badge at the top-left (shows the current mode, tap to swap ANM <-> EMO).
+                                                                                                    
 local modeBtn = mkBtn(top, {Text = "ANM", Size = UDim2.fromOffset(s(46), s(30)), Position = UDim2.new(0, PAD, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), TextSize = s(13)}, C.accent2, 0, Color3.new(0, 0, 0))
 corner(modeBtn, s(9)); stroke(modeBtn, C.stroke, 1, 0.3)
 new("TextLabel", {Position = UDim2.fromOffset(PAD + s(58), 0), Size = UDim2.fromOffset(s(200), TOPH), BackgroundTransparency = 1, Text = "Animation Studio", Font = Enum.Font.GothamBlack, TextSize = s(19), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center}, top)
@@ -2590,25 +2680,40 @@ local function addSettingLabel(text, y)
     return lbl
 end
 
-local function createSlider(parent, label, minVal, maxVal, currentVal, yPos, callback)
+local function createSlider(parent, label, minVal, maxVal, currentVal, yPos, callback, onTouch)
     local row = new("Frame", {Position = UDim2.fromOffset(0, yPos), Size = UDim2.new(1, 0, 0, s(40)), BackgroundTransparency = 1, ZIndex = 22}, parent)
     if label ~= "" then
         new("TextLabel", {Size = UDim2.new(1, 0, 0, s(20)), BackgroundTransparency = 1, Text = label, Font = Enum.Font.Gotham, TextSize = s(14), TextColor3 = C.textDim, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 22}, row)
     end
-    local bg = new("Frame", {Position = UDim2.fromOffset(0, label ~= "" and s(22) or s(5)), Size = UDim2.new(0.7, 0, 0, s(10)), BackgroundColor3 = C.surfaceHi, ZIndex = 22}, row)
+    local bg = new("Frame", {Position = UDim2.fromOffset(0, label ~= "" and s(22) or s(5)), Size = UDim2.new(0.68, 0, 0, s(10)), BackgroundColor3 = C.surfaceHi, ZIndex = 22}, row)
     round(bg)
-    local pct = (currentVal - minVal) / (maxVal - minVal)
+    local pct = math.clamp((currentVal - minVal) / (maxVal - minVal), 0, 1)
     local fill = new("Frame", {Size = UDim2.new(pct, 0, 1, 0), BackgroundColor3 = C.accent2, ZIndex = 23}, bg)
     round(fill)
     local knob = new("Frame", {Size = UDim2.fromOffset(s(16), s(16)), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(pct, 0, 0.5, 0), BackgroundColor3 = WHITE, ZIndex = 24}, bg)
     round(knob)
-    
-    local valLbl = new("TextLabel", {Position = UDim2.new(0.72, 0, 0, label ~= "" and s(17) or s(0)), Size = UDim2.new(0.28, 0, 0, s(20)), BackgroundTransparency = 1, Text = string.format("x%.2f", currentVal), Font = Enum.Font.GothamBold, TextSize = s(13), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 22}, row)
-    
+
+                                                                                    
+    local valLbl = new("TextBox", {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, label ~= "" and s(14) or s(0)), Size = UDim2.new(0.3, 0, 0, s(24)),
+        BackgroundColor3 = C.bg, BackgroundTransparency = 0.1, BorderSizePixel = 0, Text = string.format("x%.2f", currentVal),
+        Font = Enum.Font.GothamBold, TextSize = s(13), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Center,
+        ClearTextOnFocus = false, TextEditable = true, Active = true, ZIndex = 30,
+    }, row)
+    corner(valLbl, s(5)); stroke(valLbl, C.stroke, 1, 0.4)
+
     local curP = pct
+    local function setVisual(val)
+        curP = math.clamp((val - minVal) / (maxVal - minVal), 0, 1)
+        fill.Size = UDim2.new(curP, 0, 1, 0)
+        knob.Position = UDim2.new(curP, 0, 0.5, 0)
+        if not valLbl:IsFocused() then valLbl.Text = string.format("x%.2f", val) end
+    end
     local hit = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, s(30)), BackgroundTransparency = 1, Active = true, ZIndex = 25}, bg)
     local function lockScroll(locked)
-        if parent:IsA("ScrollingFrame") then parent.ScrollingEnabled = not locked end
+        local node = row.Parent
+        while node and not node:IsA("ScrollingFrame") do node = node.Parent end
+        if node then node.ScrollingEnabled = not locked end
     end
     UIH.slider(hit, bg, function() return curP end, function(p)
         curP = p
@@ -2617,12 +2722,35 @@ local function createSlider(parent, label, minVal, maxVal, currentVal, yPos, cal
         knob.Position = UDim2.new(p, 0, 0.5, 0)
         valLbl.Text = string.format("x%.2f", val)
         callback(val)
-    end, function() lockScroll(true) end, function() lockScroll(false) end)
-    return row
+        if onTouch then onTouch() end
+    end, function() lockScroll(true); if onTouch then onTouch() end end, function() lockScroll(false) end)
+                                                              
+    valLbl.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            task.defer(function()
+                if valLbl.Parent and not valLbl:IsFocused() then valLbl:CaptureFocus() end
+            end)
+        end
+    end)
+    valLbl.Focused:Connect(function() lockScroll(true) end)
+    valLbl.FocusLost:Connect(function()
+        lockScroll(false)
+        local typed = tonumber((valLbl.Text:gsub(",", "."):gsub("[^%d%.]", "")))
+        if not typed then
+            valLbl.Text = string.format("x%.2f", minVal + curP * (maxVal - minVal))
+            return
+        end
+        local val = math.clamp(typed, 0, 50)
+        setVisual(val)
+        valLbl.Text = string.format("x%.2f", val)
+        callback(val)
+        if onTouch then onTouch() end
+    end)
+    return row, setVisual
 end
 
-local SM = {mode = "ANM", anm = {}, emo = {}} -- settings panel: which group is shown (ANM or EMO)
--- Settings / help / log panels normally sit under the search bar; on the Sit Edit tab they cover the full area like the tab itself.
+local SM = {mode = "ANM", anm = {}, emo = {}, act = {}, origCustomSet = {}}                                                     
+                                                                                                                                    
 SM.overlays = {settingsPanel, helpPanel}
 SM.layoutOverlays = function(full)
 	for _, panelObj in ipairs(SM.overlays) do
@@ -2630,7 +2758,7 @@ SM.layoutOverlays = function(full)
 		panelObj.Size = full and UDim2.fromOffset(LW, BODY_H) or UDim2.fromOffset(LW, GRID_H)
 	end
 end
--- Keeps the main window fully on screen (room is kept below it for the drag bar).
+                                                                                  
 SM.clampMain = function()
 	if not (mf and mf.Parent and g and g.Parent) then return end
 	local screen, origin = g.AbsoluteSize, g.AbsolutePosition
@@ -2644,6 +2772,249 @@ SM.clampMain = function()
 	local pos = mf.Position
 	mf.Position = UDim2.new(pos.X.Scale, pos.X.Offset + dx, pos.Y.Scale, pos.Y.Offset + dy)
 end
+                                                                                                                                    
+SM.sidebars = {}
+do
+	local label = new("TextLabel", {
+		Name = "Notif", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, s(48)), Size = UDim2.fromOffset(s(300), s(30)),
+		BackgroundColor3 = C.bg, BackgroundTransparency = 0.15, BorderSizePixel = 0, Font = Enum.Font.GothamBold, TextSize = s(13),
+		TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, Visible = false, ZIndex = 80,
+	}, g)
+	corner(label, s(8)); stroke(label, C.accent2, 1, 0.3)
+	local gen = 0
+	function SM.notify(text)
+		gen += 1
+		local mine = gen
+		label.Text, label.Visible = text, true
+		task.delay(2.4, function()
+			if mine == gen then label.Visible = false end
+		end)
+	end
+end
+SM.makeSidebar = function(name, title, width, height)
+	local HEAD = s(36)
+	local sb = {target = nil, gen = 0, collapsed = false}
+	local holder = new("Frame", {
+		Name = name, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, s(10), 0.5, 0), Size = UDim2.fromOffset(width, height),
+		BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 29,
+	}, g)
+	local holderScale = new("UIScale", {Scale = math.clamp(tonumber(scriptSettings.propsScale) or resizeScale.Scale, 0.5, 1.6)}, holder)
+	function sb.setScale(v) holderScale.Scale = v end                                           
+	local shutter = new("Frame", {
+		Name = "Shutter", Size = UDim2.fromOffset(width, height), BackgroundColor3 = C.bg, BackgroundTransparency = 0.15,
+		BorderSizePixel = 0, ClipsDescendants = true, Active = true, ZIndex = 29,
+	}, holder)
+	corner(shutter, s(14)); stroke(shutter, C.stroke, 1, 0.35)
+	                                                                                                            
+	local titleW = math.min(game:GetService("TextService"):GetTextSize(title, s(13), Enum.Font.GothamBlack, Vector2.new(10000, 100)).X + 2, width - s(68))
+	local titleFlat = UDim2.fromOffset(s(12) + titleW / 2, s(18))
+	local titleUp = UDim2.fromOffset(HEAD / 2, s(10) + titleW / 2)
+	local titleLabel = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = titleFlat, Size = UDim2.fromOffset(titleW, s(22)), BackgroundTransparency = 1, Text = title,
+		Font = Enum.Font.GothamBlack, TextSize = s(13), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 30,
+	}, shutter)
+	                                                                                                     
+	local body = new("Frame", {
+		Position = UDim2.fromOffset(s(8), HEAD), Size = UDim2.fromOffset(width - s(16), height - HEAD - s(24)), BackgroundTransparency = 1, ZIndex = 30,
+	}, shutter)
+	sb.holder, sb.shutter, sb.body = holder, shutter, body
+
+	local function shownPos()
+		return scriptSettings.propsRight and UDim2.new(1, -s(10), 0.5, 0) or UDim2.new(0, s(10), 0.5, 0)
+	end
+	local fullSize, rolledSize = UDim2.fromOffset(width, height), UDim2.fromOffset(width, HEAD)
+	local stripSize = UDim2.fromOffset(HEAD, math.min(titleW + s(20), height))                       
+	                                                                                                                    
+	local collapseBtn = mkBtn(shutter, {Text = "–", Size = UDim2.fromOffset(s(22), s(22)), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -s(6), 0, s(7)), TextSize = s(16), ZIndex = 32}, C.surfaceHi, 0.2, C.text)
+	corner(collapseBtn, s(6))
+	                                                               
+	local sideBtn = mkBtn(shutter, {Text = "→", Size = UDim2.fromOffset(s(22), s(22)), AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -s(32), 0, s(7)), TextSize = s(14), ZIndex = 32}, C.surfaceHi, 0.2, C.text)
+	corner(sideBtn, s(6))
+	sideBtn.MouseButton1Click:Connect(function()
+		scriptSettings.propsRight = not scriptSettings.propsRight
+		saveSettings()
+		for _, other in ipairs(SM.sidebars) do other.applySide(true) end
+	end)
+	                                                                 
+	local grip = mkBtn(shutter, {Text = "◢", Size = UDim2.fromOffset(s(22), s(20)), TextSize = s(12), ZIndex = 33}, C.surfaceHi, 0.4, C.textDim)
+	corner(grip, s(6))
+	local gripInput, gripStart, gripScale
+	grip.InputBegan:Connect(function(input)
+		if gripInput then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			gripInput, gripStart, gripScale = input, input.Position, holderScale.Scale
+		end
+	end)
+	track(uis.InputChanged:Connect(function(input)
+		if not gripInput then return end
+		local mine
+		if gripInput.UserInputType == Enum.UserInputType.Touch then mine = input == gripInput
+		else mine = input.UserInputType == Enum.UserInputType.MouseMovement end
+		if not mine then return end
+		local d = input.Position - gripStart
+		local dirX = scriptSettings.propsRight and -width or width
+		local dirY = height / 2                                                                   
+		local v = math.clamp(gripScale + (d.X * dirX + d.Y * dirY) / (dirX * dirX + dirY * dirY), 0.5, 1.6)
+		for _, other in ipairs(SM.sidebars) do other.setScale(v) end
+	end))
+	track(uis.InputEnded:Connect(function(input)
+		if not gripInput then return end
+		if input == gripInput or (gripInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1) then
+			gripInput = nil
+			scriptSettings.propsScale = holderScale.Scale
+			saveSettings()
+		end
+	end))
+	                                                              
+	local openHit = new("TextButton", {
+		Name = "OpenHit", Text = "", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+		AutoButtonColor = false, Visible = false, ZIndex = 34,
+	}, shutter)
+	local foldGen = 0
+	                                                                                                       
+	local function placeHeader()
+		foldGen += 1
+		local c = sb.collapsed
+		titleLabel.Position, titleLabel.Rotation = c and titleUp or titleFlat, c and -90 or 0
+		titleLabel.TextTransparency = 0
+		collapseBtn.Visible, sideBtn.Visible, grip.Visible, openHit.Visible = not c, not c, not c, c
+	end
+	function sb.setCollapsed(c)
+		c = c and true or false
+		sb.collapsed = c
+		openHit.Visible = c
+		collapseBtn.Visible, sideBtn.Visible, grip.Visible = false, false, false                                                 
+		if holder.Visible and sb.target then
+			foldGen += 1
+			local gen = foldGen
+			local square = UDim2.fromOffset(HEAD, HEAD)
+			body.Visible = true
+			tw(titleLabel, 0.1, {TextTransparency = 1}, Enum.EasingStyle.Quad)
+			                                                                                             
+			tw(shutter, 0.2, {Size = c and rolledSize or square}, Enum.EasingStyle.Quad)
+			task.delay(0.2, function()
+				if gen ~= foldGen then return end
+				if c then body.Visible = false end
+				tw(shutter, 0.18, {Size = c and square or rolledSize}, Enum.EasingStyle.Quad)
+				collapseBtn.Visible, sideBtn.Visible, grip.Visible = not c, not c, not c
+				task.delay(0.18, function()
+					if gen ~= foldGen then return end
+					                                                             
+					titleLabel.Position, titleLabel.Rotation = c and titleUp or titleFlat, c and -90 or 0
+					tw(shutter, 0.26, {Size = c and stripSize or fullSize}, Enum.EasingStyle.Quint)
+					task.delay(0.12, function()
+						if gen ~= foldGen then return end
+						tw(titleLabel, 0.18, {TextTransparency = 0}, Enum.EasingStyle.Quad)
+					end)
+				end)
+			end)
+		else
+			body.Visible = not c
+			shutter.Size = c and stripSize or rolledSize
+			placeHeader()
+		end
+		if sb.onCollapse then pcall(sb.onCollapse, c) end
+	end
+	collapseBtn.MouseButton1Click:Connect(function() sb.setCollapsed(true) end)
+	openHit.MouseButton1Click:Connect(function() sb.setCollapsed(false) end)
+	local function hiddenPos()
+		local off = math.ceil(width * holderScale.Scale) + s(24)
+		return scriptSettings.propsRight and UDim2.new(1, off, 0.5, 0) or UDim2.new(0, -off, 0.5, 0)
+	end
+	                                                          
+	local function anchorSide()
+		local x = scriptSettings.propsRight and 1 or 0
+		holder.AnchorPoint = Vector2.new(x, 0.5)
+		shutter.AnchorPoint, shutter.Position = Vector2.new(x, 0), UDim2.fromScale(x, 0)
+		sideBtn.Text = scriptSettings.propsRight and "←" or "→"
+		grip.Text = scriptSettings.propsRight and "◣" or "◢"
+		grip.Position = UDim2.fromOffset(scriptSettings.propsRight and s(3) or width - s(25), height - s(23))
+	end
+	function sb.applySide(animate)
+		if not (animate and holder.Visible and sb.target) then
+			anchorSide()
+			holder.Position = sb.target and shownPos() or hiddenPos()
+			return
+		end
+		                                                        
+		sb.gen += 1
+		local gen = sb.gen
+		local onRight = holder.AnchorPoint.X == 1
+		local off = math.ceil(width * holderScale.Scale) + s(24)
+		tw(holder, 0.25, {Position = onRight and UDim2.new(1, off, 0.5, 0) or UDim2.new(0, -off, 0.5, 0)}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.27, function()
+			if gen ~= sb.gen then return end
+			placeHeader()
+			body.Visible = not sb.collapsed
+			shutter.Size = sb.collapsed and stripSize or fullSize
+			anchorSide()
+			holder.Position = hiddenPos()
+			tw(holder, 0.3, {Position = shownPos()}, Enum.EasingStyle.Quad)
+		end)
+	end
+	anchorSide()
+	                                                                                       
+	function sb.set(want, delay, instant)
+		want = want and true or false
+		if sb.target == want then return end
+		sb.target = want
+		sb.gen += 1
+		local gen = sb.gen
+		placeHeader()
+		body.Visible = not sb.collapsed
+		if sb.onChange then pcall(sb.onChange, want) end
+		if want then
+			local function run()
+				if gen ~= sb.gen then return end
+				if instant then
+					holder.Position, shutter.Size, holder.Visible = shownPos(), (sb.collapsed and stripSize or fullSize), true
+					return
+				end
+				if not holder.Visible then
+					holder.Position, shutter.Size, holder.Visible = hiddenPos(), (sb.collapsed and stripSize or rolledSize), true
+				end
+				tw(holder, 0.3, {Position = shownPos()}, Enum.EasingStyle.Quad)
+				task.delay(0.27, function()
+					if gen ~= sb.gen then return end
+					tw(shutter, 0.4, {Size = sb.collapsed and stripSize or fullSize}, Enum.EasingStyle.Quint)
+				end)
+			end
+			if delay and delay > 0 then task.delay(delay, run) else run() end
+		else
+			if not holder.Visible then return end
+			if instant then holder.Visible = false; return end
+			tw(shutter, 0.38, {Size = sb.collapsed and stripSize or rolledSize}, Enum.EasingStyle.Quint)
+			task.delay(0.36, function()
+				if gen ~= sb.gen then return end
+				tw(holder, 0.3, {Position = hiddenPos()}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+				task.delay(0.32, function()
+					if gen == sb.gen then holder.Visible = false end
+				end)
+			end)
+		end
+	end
+	SM.sidebars[#SM.sidebars + 1] = sb
+	return sb
+end
+SM.refreshSidebars = function()
+	local open = true                                                                                 
+	local wants, anyClosing = {}, false
+	for i, sb in ipairs(SM.sidebars) do
+		local want = false
+		if open and sb.cond then want = sb.cond() and true or false end
+		wants[i] = want
+		if sb.target == true and not want then anyClosing = true end
+	end
+	for i, sb in ipairs(SM.sidebars) do
+		if not wants[i] then sb.set(false) end
+	end
+	for i, sb in ipairs(SM.sidebars) do
+		                                                                        
+		if wants[i] then sb.set(true, anyClosing and 0.72 or 0) end
+	end
+end
+track(mf:GetPropertyChangedSignal("Visible"):Connect(function() SM.refreshSidebars() end))
+
 addSettingLabel("Restore Last Pack on Launch", s(10))
 local restoreToggle = mkBtn(setScroll, {Text = scriptSettings.restoreLastPack and "ON" or "OFF", Size = UDim2.fromOffset(s(50), s(25)), Position = UDim2.fromOffset(0, s(40)), TextSize = s(14), ZIndex = 22}, scriptSettings.restoreLastPack and C.accent2 or C.surface, 0, scriptSettings.restoreLastPack and Color3.new(0,0,0) or C.textDim)
 corner(restoreToggle, s(6))
@@ -2658,11 +3029,15 @@ addSettingLabel("Force Animation (Ignore Tools)", s(85))
 ;(function()
 local forceToggle = mkBtn(setScroll, {Text = scriptSettings.forceAnimation and "ON" or "OFF", Size = UDim2.fromOffset(s(50), s(25)), Position = UDim2.fromOffset(0, s(115)), TextSize = s(14), ZIndex = 22}, scriptSettings.forceAnimation and C.accent2 or C.surface, 0, scriptSettings.forceAnimation and Color3.new(0,0,0) or C.textDim)
 corner(forceToggle, s(6))
-forceToggle.MouseButton1Click:Connect(function()
+function SM.act.force()
     scriptSettings.forceAnimation = not scriptSettings.forceAnimation
     forceToggle.Text = scriptSettings.forceAnimation and "ON" or "OFF"
     setBtn(forceToggle, scriptSettings.forceAnimation and C.accent2 or C.surface, 0, scriptSettings.forceAnimation and Color3.new(0,0,0) or C.textDim)
     saveSettings()
+end
+forceToggle.MouseButton1Click:Connect(function()
+    SM.act.force()
+    if SM.paintSide then SM.paintSide() end
 end)
 
 addSettingLabel("Advance Animation Edit", s(155))
@@ -2670,7 +3045,7 @@ local editToggle = mkBtn(setScroll, {Text = scriptSettings.advanceAnimationEdit 
 corner(editToggle, s(6))
 
 local helpOpen, settingsOpen = false, false
-local logOpen, setLogOpen = false, nil -- update log (built further down)
+local logOpen, setLogOpen = false, nil                                   
 local idleSlotsLabel = addSettingLabel("Idle Animation Slots", s(205))
 local idle1Toggle = mkBtn(setScroll, {Text = "Idle 1: " .. (scriptSettings.idle1Enabled and "ON" or "OFF"), Size = UDim2.fromOffset(s(90), s(27)), Position = UDim2.fromOffset(0, s(230)), TextSize = s(12), Visible = scriptSettings.advanceAnimationEdit, ZIndex = 22}, scriptSettings.idle1Enabled and C.accent2 or C.surface, 0, scriptSettings.idle1Enabled and Color3.new(0,0,0) or C.textDim)
 corner(idle1Toggle, s(6))
@@ -2693,16 +3068,18 @@ local function applyIdleSettingsToCurrent()
     saveSettings()
     if lp.Character then applyIdleSettings(lp.Character, false) end
 end
-idle1Toggle.MouseButton1Click:Connect(function()
+SM.act.idle1 = function()
     scriptSettings.idle1Enabled = not scriptSettings.idle1Enabled
     refreshIdleToggles()
     applyIdleSettingsToCurrent()
-end)
-idle2Toggle.MouseButton1Click:Connect(function()
+end
+idle1Toggle.MouseButton1Click:Connect(function() SM.act.idle1(); if SM.paintSide then SM.paintSide() end end)
+SM.act.idle2 = function()
     scriptSettings.idle2Enabled = not scriptSettings.idle2Enabled
     refreshIdleToggles()
     applyIdleSettingsToCurrent()
-end)
+end
+idle2Toggle.MouseButton1Click:Connect(function() SM.act.idle2(); if SM.paintSide then SM.paintSide() end end)
 idleGuideBtn.MouseButton1Click:Connect(function()
     if logOpen and setLogOpen then setLogOpen(false) end
     settingsOpen = false
@@ -2721,35 +3098,49 @@ local syncToggle = mkBtn(setScroll, {Text = scriptSettings.syncAnimation and "ON
 corner(syncToggle, s(6))
 
 local globalSpeedLabel = addSettingLabel("Global Speed", s(315))
-local globalSpeedSlider = createSlider(setScroll, "", 0.25, 5, scriptSettings.globalSpeed, s(330), function(val)
+local globalSpeedSlider, globalSetVal = createSlider(setScroll, "", 0.25, 5, scriptSettings.globalSpeed, s(330), function(val)
     scriptSettings.globalSpeed = val
     saveSettings()
     applyCurrentCharacterSpeeds()
+    if SM.paintSideSliders then SM.paintSideSliders() end
+end, function()
+    if SM.speedTouched then SM.speedTouched(nil) end
 end)
+SM.origGlobalSet = globalSetVal
 
 local advSpeedLabel = addSettingLabel("Advance Speed", s(380))
 local advToggle = mkBtn(setScroll, {Text = scriptSettings.advanceSpeed and "ON" or "OFF", Size = UDim2.fromOffset(s(50), s(25)), Position = UDim2.fromOffset(0, s(405)), TextSize = s(14), ZIndex = 22}, scriptSettings.advanceSpeed and C.accent2 or C.surface, 0, scriptSettings.advanceSpeed and Color3.new(0,0,0) or C.textDim)
 corner(advToggle, s(6))
 
 local customSpeedRows = {}
-local customSpeedsY = s(440)
+local customSpeedsY = s(510)
 local function createCustomSliders()
     for _, row in ipairs(customSpeedRows) do row:Destroy() end
     table.clear(customSpeedRows)
-    customSpeedsY = s(440)
+    table.clear(SM.origCustomSet)
+    customSpeedsY = s(510)
     if scriptSettings.advanceSpeed then
         local speedOrder = {"idle1animation", "idle2animation", "walkanimation", "runanimation", "jumpanimation", "fallanimation", "climbanimation", "swimidleanimation", "swimanimation"}
         for _, slot in ipairs(speedOrder) do
             local currentVal = scriptSettings.customSpeeds[slot] or 1
-            local row = createSlider(setScroll, shortNames[slot] .. " Speed", 0.25, 5, currentVal, customSpeedsY, function(val)
+            local row, rowSet = createSlider(setScroll, shortNames[slot] .. " Speed", 0.25, 5, currentVal, customSpeedsY, function(val)
                 scriptSettings.customSpeeds[slot] = val
                 saveSettings()
                 applyCurrentCharacterSpeeds()
+                if SM.paintSideSliders then SM.paintSideSliders() end
+            end, function()
+                if SM.speedTouched then SM.speedTouched(slot) end
             end)
             customSpeedRows[#customSpeedRows + 1] = row
+            SM.origCustomSet[slot] = rowSet
             customSpeedsY += s(45)
         end
     end
+end
+
+SM.paintOrigSliders = function()
+    if SM.origGlobalSet then SM.origGlobalSet(tonumber(scriptSettings.globalSpeed) or 1) end
+    for slot, setter in pairs(SM.origCustomSet) do setter(tonumber(scriptSettings.customSpeeds[slot]) or 1) end
 end
 
 local function refreshSpeedControls()
@@ -2761,21 +3152,23 @@ local function refreshSpeedControls()
     for _, row in ipairs(customSpeedRows) do
         row.Visible = showSpeedControls
     end
+    if SM.onSpeedControls then SM.onSpeedControls() end
 end
 
-syncToggle.MouseButton1Click:Connect(function()
+SM.act.sync = function()
     scriptSettings.syncAnimation = not scriptSettings.syncAnimation
     syncToggle.Text = scriptSettings.syncAnimation and "ON" or "OFF"
     setBtn(syncToggle, scriptSettings.syncAnimation and C.accent2 or C.surface, 0, scriptSettings.syncAnimation and Color3.new(0,0,0) or C.textDim)
     saveSettings()
     refreshSpeedControls()
     applyCurrentCharacterSpeeds()
-end)
+end
+syncToggle.MouseButton1Click:Connect(function() SM.act.sync(); if SM.paintSide then SM.paintSide() end end)
 
 createCustomSliders()
 refreshSpeedControls()
 
-advToggle.MouseButton1Click:Connect(function()
+SM.act.adv = function()
     scriptSettings.advanceSpeed = not scriptSettings.advanceSpeed
     advToggle.Text = scriptSettings.advanceSpeed and "ON" or "OFF"
     setBtn(advToggle, scriptSettings.advanceSpeed and C.accent2 or C.surface, 0, scriptSettings.advanceSpeed and Color3.new(0,0,0) or C.textDim)
@@ -2783,8 +3176,24 @@ advToggle.MouseButton1Click:Connect(function()
     createCustomSliders()
     refreshSpeedControls()
     applyCurrentCharacterSpeeds()
-end)
+end
+advToggle.MouseButton1Click:Connect(function() SM.act.adv(); if SM.paintSide then SM.paintSide() end end)
 
+for _, o in ipairs(setScroll:GetChildren()) do
+    if o:IsA("GuiObject") then o.Position = o.Position + UDim2.fromOffset(0, s(70)) end
+end
+do
+addSettingLabel("Vertical Edit", s(10))
+local animVertToggle = mkBtn(setScroll, {Text = scriptSettings.animVertical and "ON" or "OFF", Size = UDim2.fromOffset(s(50), s(25)), Position = UDim2.fromOffset(0, s(40)), TextSize = s(14), ZIndex = 22}, scriptSettings.animVertical and C.accent2 or C.surface, 0, scriptSettings.animVertical and Color3.new(0,0,0) or C.textDim)
+corner(animVertToggle, s(6))
+animVertToggle.MouseButton1Click:Connect(function()
+    scriptSettings.animVertical = not (scriptSettings.animVertical == true)
+    animVertToggle.Text = scriptSettings.animVertical and "ON" or "OFF"
+    setBtn(animVertToggle, scriptSettings.animVertical and C.accent2 or C.surface, 0, scriptSettings.animVertical and Color3.new(0,0,0) or C.textDim)
+    saveSettings()
+    if SM.animVerticalChanged then SM.animVerticalChanged() end
+end)
+end
 for _, o in ipairs(setScroll:GetChildren()) do
     if o:IsA("GuiObject") then SM.anm[#SM.anm + 1] = o end
 end
@@ -3132,7 +3541,7 @@ local function createEmoteControls()
 	local emoStopBtn = mkBtn(rightP, {Text = "❚❚ Pause", Size = UDim2.fromOffset(halfW, s(34)), Position = UDim2.fromOffset(IP + halfW + s(10), yAct), TextSize = s(13), Visible = false}, Color3.fromRGB(160, 80, 80), 0.6, C.textMuted)
 	corner(emoStopBtn, s(9))
 
-	-- Live previews, one per viewport: [viewport] = track
+	                                                      
 	emoteUi.previews = setmetatable({}, {__mode = "k"})
 	local function tunePreview(preview)
 		preview.Looped = scriptSettings.loopEmote and true or false
@@ -3147,7 +3556,7 @@ local function createEmoteControls()
 		emoteUi.previews[viewport] = preview
 		pcall(function() tunePreview(preview); seekPreview(preview) end)
 	end
-	-- replay = true restarts with the current fade out / fade in / start position
+	                                                                              
 	emoteUi.updatePreviews = function(replay)
 		for viewport, preview in pairs(emoteUi.previews) do
 			if not viewport.Parent then
@@ -3281,17 +3690,17 @@ local function createEmoteControls()
 		end)
 	end
 
-	-- Items of the card "⋯" menu: Set as Sit, plus one item per /e slot.
+	                                                                     
 	local CARD_MENU = {
 		{label = "Set as Sit", run = function(entry)
 			emoteApi.setSitEmote(entry.Id, entry.Name or "Unknown")
-			toast("Sit emote: " .. tostring(entry.Name or "Unknown"), "ok")
+			SM.notify("Sit emote: " .. tostring(entry.Name or "Unknown"))
 		end},
 	}
 	for _, slotKey in ipairs(emoteApi.E_SLOTS) do
 		CARD_MENU[#CARD_MENU + 1] = {label = "Set as /e " .. slotKey, run = function(entry)
 			emoteApi.setESlot(slotKey, entry.Id, entry.Name or "Unknown")
-			toast("/e " .. slotKey .. ": " .. tostring(entry.Name or "Unknown"), "ok")
+			SM.notify("/e " .. slotKey .. ": " .. tostring(entry.Name or "Unknown"))
 		end}
 	end
 
@@ -3309,9 +3718,22 @@ local function createEmoteControls()
 		local boxStroke = stroke(box, C.stroke, 1, 0.5)
 		local boxScale = new("UIScale", {Scale = 0.86}, box)
 		tw(boxScale, 0.3 + idx * 0.05, {Scale = 1}, Enum.EasingStyle.Back)
-		local skeleton = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.surface, BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = 2}, box)
-		corner(skeleton, s(12)); applyShimmer(skeleton, C.panel, C.surfaceHi)
+		local antiLag = scriptSettings.antiLag == true
+		local skeleton
+		if not antiLag then
+			skeleton = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.surface, BackgroundTransparency = 0.15, BorderSizePixel = 0, ZIndex = 2}, box)
+			corner(skeleton, s(12)); applyShimmer(skeleton, C.panel, C.surfaceHi)
+		end
 		local cardPad = s(6)
+		if antiLag then
+			                                                                                                                 
+			local thumb = new("ImageLabel", {
+				Position = UDim2.fromOffset(cardPad, cardPad), Size = UDim2.fromOffset(CW - cardPad * 2, CH - AH - cardPad * 2 - s(26)),
+				BackgroundColor3 = C.surface, BackgroundTransparency = 0.5, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit,
+				Image = "rbxthumb://type=Asset&id=" .. tostring(id) .. "&w=150&h=150", ZIndex = 3,
+			}, box)
+			corner(thumb, s(8))
+		end
 		new("TextLabel", {
 			Position = UDim2.fromOffset(cardPad + s(2), CH - AH - cardPad - s(22)), Size = UDim2.fromOffset(CW - cardPad * 2 - s(4), s(20)),
 			BackgroundTransparency = 1, Text = entry.Name or "Unknown", Font = Enum.Font.GothamBold, TextSize = s(15), TextColor3 = C.text,
@@ -3348,7 +3770,7 @@ local function createEmoteControls()
 				end
 			end)
 		end
-		-- "⋯" at the top right (left of the star on the Saved tab)
+		                                                           
 		local moreX = currentTab == "Saved" and s(64) or s(32)
 		local moreBtn = mkBtn(box, {Text = "⋯", Size = UDim2.fromOffset(s(28), s(28)), Position = UDim2.new(1, -moreX, 0, s(4)), TextSize = s(18), ZIndex = 7}, C.overlay, 0.4, C.text)
 		round(moreBtn)
@@ -3403,6 +3825,7 @@ local function createEmoteControls()
 				end)
 			end
 		end)
+		if antiLag then return end
 		task.spawn(function()
 			task.wait(0.18 * idx)
 			if not box.Parent then return end
@@ -3415,7 +3838,7 @@ local function createEmoteControls()
 			local rig, animator = buildRig(box)
 			if not rig or not box.Parent then removeSkeleton(); return end
 			local current
-			-- cards only play cached emotes; an uncached one starts after it is clicked
+			                                                                            
 			while box.Parent and not current do
 				local tracks, hasReal = emoteApi.getCachedTracks({Id = id, Name = entry.Name})
 				if hasReal then
@@ -3423,6 +3846,8 @@ local function createEmoteControls()
 						local ok, played = tryPlayTrack(animator, animation, true)
 						if ok then current = played; emoteUi.addPreview(box, played); break end
 					end
+				else
+					emoteApi.queueFetch(id)                                                                        
 				end
 				removeSkeleton()
 				if not current then task.wait(0.8) end
@@ -3474,9 +3899,12 @@ local function createEmoteControls()
 		if changed then queueSave("FeEmote_History.json", emoteApi.historyList) end
 	end
 
-	-- Emote "Edit" tab on the main window (Gaze style): everything applies and saves right away.
+	                                                                                             
 	local function buildEditPanel()
-		local listTop = s(220) -- right under Play / Stop
+		local listTop = s(220)                           
+		                                                                                                 
+		local emoSb = SM.makeSidebar("EmoteSidebar", "Emote  •  Properties", s(236), s(460))
+		local sidebarBody = emoSb.body
 		local panel = new("Frame", {Position = UDim2.fromOffset(IP, listTop), Size = UDim2.fromOffset(innerW, BODY_H - listTop - s(6)), BackgroundTransparency = 1, Visible = false, ZIndex = 30}, rightP)
 		local list = new("ScrollingFrame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = s(3), ScrollBarImageColor3 = C.surfaceHi, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 31}, panel)
 		new("UIListLayout", {Padding = UDim.new(0, s(5)), SortOrder = Enum.SortOrder.LayoutOrder}, list)
@@ -3592,26 +4020,50 @@ local function createEmoteControls()
 		end)
 
 		emoteUi.paintEdit = paintAll
-		emoteUi.showEditTab = function(enabled)
-			-- EMO uses a shorter preview so the settings fit underneath
-			local vph = enabled and s(120) or VPH
+		local editEnabled = false
+		emoSb.cond = function() return editEnabled and scriptSettings.emoteVertical == true end
+		local function sidebarVisible() SM.refreshSidebars() end
+		local function layoutEdit()
+			local vertical = editEnabled and scriptSettings.emoteVertical == true
+			local compact = editEnabled and not vertical
+			                                                                                                               
+			                                                                                         
+			local vph = compact and s(120) or VPH
+			if vertical then vph = math.max(VPH, BODY_H - IP * 2 - s(126)) end
 			local infoY = IP + vph + s(6)
 			masterViewport.Size = UDim2.fromOffset(innerW, vph)
 			statusChip.Position = UDim2.fromOffset(s(10), vph - s(34))
 			nameLabel.Position = UDim2.fromOffset(IP, infoY)
 			creatorLabel.Position = UDim2.fromOffset(IP, infoY + s(24))
 			starBtn.Position = UDim2.fromOffset(IP + innerW - s(38), infoY)
-			if enabled then
-				local playY = infoY + s(48)
+			if editEnabled then
+				local playY = compact and (infoY + s(48)) or (vertical and (infoY + s(76)) or yAct)
+				local btnH = compact and s(30) or s(34)
+				emoNowPlaying.Position = vertical and UDim2.fromOffset(IP, infoY + s(48)) or UDim2.fromOffset(IP, ySlots)
 				emoPlayBtn.Position = UDim2.fromOffset(IP, playY)
 				emoStopBtn.Position = UDim2.fromOffset(IP + halfW + s(10), playY)
-				emoPlayBtn.Size = UDim2.fromOffset(halfW, s(30))
-				emoStopBtn.Size = UDim2.fromOffset(halfW, s(30))
-				emoNowPlaying.Visible = false
+				emoPlayBtn.Size = UDim2.fromOffset(halfW, btnH)
+				emoStopBtn.Size = UDim2.fromOffset(halfW, btnH)
+				emoNowPlaying.Visible = vertical
 				paintAll()
 			end
-			panel.Visible = enabled
+			if vertical then
+				panel.Parent = sidebarBody
+				panel.Position = UDim2.fromOffset(0, 0)
+				panel.Size = UDim2.fromScale(1, 1)
+			else
+				panel.Parent = rightP
+				panel.Position = UDim2.fromOffset(IP, listTop)
+				panel.Size = UDim2.fromOffset(innerW, BODY_H - listTop - s(6))
+			end
+			panel.Visible = editEnabled
+			sidebarVisible()
 		end
+		emoteUi.showEditTab = function(enabled)
+			editEnabled = enabled and true or false
+			layoutEdit()
+		end
+		emoteUi.relayoutEdit = layoutEdit
 	end
 
 	local settingsY = s(10)
@@ -3633,6 +4085,40 @@ local function createEmoteControls()
 			sideBtn.Text = nextSide
 		end
 	end)
+	local vertLabel = addSettingLabel("Vertical Edit", settingsY + s(70))
+	vertLabel.Visible = false
+	local vertBtn = mkBtn(setScroll, {Text = scriptSettings.emoteVertical and "ON" or "OFF", Size = UDim2.fromOffset(s(90), s(25)), Position = UDim2.fromOffset(0, settingsY + s(100)), TextSize = s(13), ZIndex = 22, Visible = false}, C.surfaceHi, 0.2, C.text)
+	corner(vertBtn, s(6))
+	SM.emo[#SM.emo + 1] = vertLabel
+	SM.emo[#SM.emo + 1] = vertBtn
+	local function paintVert()
+		local on = scriptSettings.emoteVertical == true
+		vertBtn.Text = on and "ON" or "OFF"
+		setBtn(vertBtn, on and C.accent2 or C.surfaceHi, 0.2, on and Color3.new(0, 0, 0) or C.text)
+	end
+	paintVert()
+	vertBtn.MouseButton1Click:Connect(function()
+		scriptSettings.emoteVertical = not (scriptSettings.emoteVertical == true)
+		paintVert(); saveSettings()
+		if emoteUi.relayoutEdit then emoteUi.relayoutEdit() end
+	end)
+	local antiLabel = addSettingLabel("Anti Lag", settingsY + s(140))
+	antiLabel.Visible = false
+	local antiBtn = mkBtn(setScroll, {Text = "OFF", Size = UDim2.fromOffset(s(90), s(25)), Position = UDim2.fromOffset(0, settingsY + s(170)), TextSize = s(13), ZIndex = 22, Visible = false}, C.surfaceHi, 0.2, C.text)
+	corner(antiBtn, s(6))
+	SM.emo[#SM.emo + 1] = antiLabel
+	SM.emo[#SM.emo + 1] = antiBtn
+	local function paintAnti()
+		local on = scriptSettings.antiLag == true
+		antiBtn.Text = on and "ON" or "OFF"
+		setBtn(antiBtn, on and C.accent2 or C.surfaceHi, 0.2, on and Color3.new(0, 0, 0) or C.text)
+	end
+	paintAnti()
+	antiBtn.MouseButton1Click:Connect(function()
+		scriptSettings.antiLag = not (scriptSettings.antiLag == true)
+		paintAnti(); saveSettings()
+		if emoteUi.redraw then emoteUi.redraw() end
+	end)
 	SM.apply = function(mode)
 		SM.mode = mode
 		local anm = mode == "ANM"
@@ -3645,7 +4131,349 @@ local function createEmoteControls()
 end
 createEmoteControls()
 
--- The EMO-only Sit Edit page is isolated so its controls do not add locals to the main UI scope.
+                                                                                                                  
+do
+	local okV, errV = pcall(function()
+		local sb = SM.makeSidebar("AnimSidebar", "Animation  •  Properties", s(270), s(460))
+		SM.animSb = sb
+		local PREV_H = s(150)
+
+		local previewBox = new("Frame", {
+			Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, PREV_H), BackgroundColor3 = C.panel, BackgroundTransparency = 0.4,
+			BorderSizePixel = 0, Visible = false, ClipsDescendants = true, ZIndex = 31,
+		}, sb.body)
+		corner(previewBox, s(10)); stroke(previewBox, C.stroke, 1, 0.6)
+		local vp = new("ViewportFrame", {
+			Position = UDim2.fromOffset(s(6), s(6)), Size = UDim2.new(1, -s(12), 1, -s(36)), BackgroundColor3 = C.overlay, BackgroundTransparency = 0.15,
+			BorderSizePixel = 0, Ambient = Color3.fromRGB(160, 160, 165), LightColor = WHITE, LightDirection = Vector3.new(-1, -1.5, -1),
+			ClipsDescendants = true, ZIndex = 32,
+		}, previewBox)
+		corner(vp, s(8))
+		local vpHint = new("TextLabel", {
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Speed preview", Font = Enum.Font.GothamSemibold,
+			TextSize = s(12), TextColor3 = C.textMuted, ZIndex = 33,
+		}, vp)
+		local info = new("TextLabel", {
+			Position = UDim2.new(0, s(8), 1, -s(26)), Size = UDim2.new(1, -s(16), 0, s(20)), BackgroundTransparency = 1, Text = "",
+			Font = Enum.Font.GothamBold, TextSize = s(12), TextColor3 = C.accent2, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 32,
+		}, previewBox)
+		local host = new("Frame", {
+			Position = UDim2.fromOffset(0, 0), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 31,
+		}, sb.body)
+		                                                                                            
+		local vScroll = new("ScrollingFrame", {
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = s(3), ScrollBarImageColor3 = C.surfaceHi,
+			CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 21,
+		}, host)
+		pad(vScroll, s(6), s(6), s(4), s(10))
+		new("UIListLayout", {Padding = UDim.new(0, s(8)), SortOrder = Enum.SortOrder.LayoutOrder}, vScroll)
+		SM.vScroll = vScroll
+
+		local function inVertical() return SM.mode == "ANM" and scriptSettings.animVertical == true end
+		local function previewWanted()
+			return inVertical() and scriptSettings.syncAnimation ~= true
+		end
+		local function layoutHost()
+			local y = previewBox.Visible and (PREV_H + s(6)) or 0
+			host.Position = UDim2.fromOffset(0, y)
+			host.Size = UDim2.new(1, 0, 1, -y)
+		end
+
+		                                                                                  
+		local SLOT_FOLDER = {
+			idle1animation = "idle", idle2animation = "idle", walkanimation = "walk", runanimation = "run", jumpanimation = "jump",
+			fallanimation = "fall", climbanimation = "climb", swimanimation = "swim", swimidleanimation = "swimidle",
+		}
+		local function findSlotAnimation(slot)
+			local character = lp.Character
+			local animate = character and character:FindFirstChild("Animate")
+			local folder = animate and animate:FindFirstChild(SLOT_FOLDER[slot] or "")
+			if not folder then return nil end
+			local list = {}
+			for _, child in ipairs(folder:GetChildren()) do
+				if child:IsA("Animation") and child.AnimationId ~= "" then list[#list + 1] = child end
+			end
+			table.sort(list, function(a, b) return a.Name < b.Name end)
+			if #list == 0 then return nil end
+			if slot == "idle2animation" then return list[2] or list[1] end
+			return list[1]
+		end
+
+		                                                                                                                                   
+		local CYCLE_ORDER = {"idle1animation", "idle2animation", "walkanimation", "runanimation", "jumpanimation", "fallanimation", "climbanimation", "swimidleanimation", "swimanimation"}
+		local SP = {gen = 0, slot = "idle1animation", active = false, mode = nil, cycleSlot = nil}
+		local function spMode() return scriptSettings.advanceSpeed and "slot" or "cycle" end
+		local function spSpeed()
+			local v
+			if spMode() == "slot" then v = tonumber(scriptSettings.customSpeeds[SP.slot]) else v = tonumber(scriptSettings.globalSpeed) end
+			return math.clamp(v or 1, 0, 50)
+		end
+		local function paintInfo()
+			local cycle = spMode() == "cycle"
+			local shownSlot = cycle and (SP.cycleSlot or SP.slot) or SP.slot
+			info.Text = (cycle and "Global  ·  " or "") .. tostring(shortNames[shownSlot] or "Animation") .. "  ·  x" .. string.format("%.2f", spSpeed())
+		end
+		function SP.clear()
+			SP.gen += 1
+			SP.active = false
+			SP.cycleSlot = nil
+			if SP.track then pcall(function() SP.track:Stop(0) end); SP.track = nil end
+			SP.rig, SP.animator = nil, nil
+			local wm = vp:FindFirstChildOfClass("WorldModel")
+			if wm then wm:ClearAllChildren() end
+			vpHint.Text = "Speed preview"
+			vpHint.Visible = true
+		end
+		function SP.applySpeed()
+			paintInfo()
+			local tr = SP.track
+			if tr then
+				local v = spSpeed()
+				pcall(function() tr:AdjustSpeed(v) end)
+			end
+		end
+		local function loadOwn(slot)
+			local source = findSlotAnimation(slot)
+			if not source then return nil end
+			local own = Instance.new("Animation")
+			own.AnimationId = source.AnimationId
+			pcall(function() cp:PreloadAsync({own}) end)
+			return own
+		end
+		function SP.play()
+			SP.gen += 1
+			SP.active = true
+			SP.mode = spMode()
+			SP.cycleSlot = nil
+			local gen = SP.gen
+			paintInfo()
+			if SP.track then pcall(function() SP.track:Stop(0.1) end); SP.track = nil end
+			vpHint.Text = "Loading…"
+			vpHint.Visible = true
+			task.spawn(function()
+				if not (SP.animator and SP.rig and SP.rig.Parent) then
+					SP.rig, SP.animator = buildRig(vp)
+				end
+				if gen ~= SP.gen or not SP.animator then return end
+				if SP.mode == "slot" then
+					local own = loadOwn(SP.slot)
+					if not own then vpHint.Text = "No animation found"; return end
+					for _ = 1, 3 do
+						if gen ~= SP.gen then return end
+						local ok, played = tryPlayTrack(SP.animator, own, true)
+						if gen ~= SP.gen then
+							if played then pcall(function() played:Stop(0) end) end
+							return
+						end
+						if ok then
+							SP.track = played
+							vpHint.Visible = false
+							SP.applySpeed()
+							return
+						end
+						task.wait(0.3)
+					end
+					vpHint.Text = "Preview failed"
+					return
+				end
+				                                                                            
+				local idx, fails = 1, 0
+				while gen == SP.gen do
+					local slot = CYCLE_ORDER[idx]
+					idx = idx % #CYCLE_ORDER + 1
+					local own = loadOwn(slot)
+					local ok, played = false, nil
+					if own then ok, played = tryPlayTrack(SP.animator, own, false) end
+					if gen ~= SP.gen then
+						if played then pcall(function() played:Stop(0) end) end
+						return
+					end
+					if ok then
+						fails = 0
+						SP.track, SP.cycleSlot = played, slot
+						vpHint.Visible = false
+						SP.applySpeed()
+						local started, length = os.clock(), 1
+						pcall(function() length = played.Length end)
+						local limit = math.min(8, length / math.max(spSpeed(), 0.05) + 1.5)
+						while gen == SP.gen and played.IsPlaying and os.clock() - started < limit do task.wait(0.1) end
+						if played.IsPlaying then pcall(function() played:Stop(0.1) end) end
+					else
+						fails += 1
+						if fails >= #CYCLE_ORDER then
+							vpHint.Text = "No animation found"
+							vpHint.Visible = true
+							return
+						end
+						task.wait(0.05)
+					end
+				end
+			end)
+		end
+
+		local function refreshPreview()
+			local want = previewWanted()
+			if previewBox.Visible ~= want then
+				previewBox.Visible = want
+				layoutHost()
+			end
+			if want then
+				paintInfo()
+				if sb.target == true and not sb.collapsed then
+					if not SP.active or SP.mode ~= spMode() then SP.play() end
+				end
+			elseif SP.active then
+				SP.clear()
+			end
+		end
+		SM.onSpeedControls = refreshPreview
+		sb.onChange = function(shown)
+			if shown then
+				refreshPreview()
+			else
+				task.delay(0.8, function()
+					if sb.target ~= true then SP.clear() end
+				end)
+			end
+		end
+		sb.onCollapse = function(collapsed)
+			if collapsed then
+				task.delay(0.5, function()
+					if sb.collapsed then SP.clear() end
+				end)
+			else
+				refreshPreview()
+			end
+		end
+		                                                                                                           
+		SM.speedTouched = function(slot)
+			if not previewWanted() then return end
+			if scriptSettings.advanceSpeed and slot and slot ~= SP.slot then
+				SP.slot = slot
+				if SP.active then SP.play() else paintInfo() end
+			else
+				SP.applySpeed()
+			end
+		end
+
+		local sideOrder = 0
+		local function sideRow(height)
+			sideOrder += 1
+			return new("Frame", {Size = UDim2.new(1, 0, 0, height), BackgroundTransparency = 1, LayoutOrder = sideOrder, ZIndex = 22}, vScroll)
+		end
+		local function sideLabel(parent, text)
+			return new("TextLabel", {Size = UDim2.new(1, 0, 0, s(20)), BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamBold, TextSize = s(13), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 22}, parent)
+		end
+		local function sideToggle(parent, x, w)
+			local b = mkBtn(parent, {Text = "OFF", Size = UDim2.fromOffset(w, s(25)), Position = UDim2.fromOffset(x, s(24)), TextSize = s(13), ZIndex = 22}, C.surface, 0, C.textDim)
+			corner(b, s(6))
+			return b
+		end
+		local function paintToggle(b, on, prefix)
+			b.Text = (prefix and (prefix .. ": ") or "") .. (on and "ON" or "OFF")
+			setBtn(b, on and C.accent2 or C.surface, 0, on and Color3.new(0, 0, 0) or C.textDim)
+		end
+
+		local rowForce = sideRow(s(52)); sideLabel(rowForce, "Force Animation (Ignore Tools)")
+		local tForce = sideToggle(rowForce, 0, s(50))
+		local rowEdit = sideRow(s(52)); sideLabel(rowEdit, "Advance Animation Edit")
+		local tEdit = sideToggle(rowEdit, 0, s(50))
+		local rowIdle = sideRow(s(52)); sideLabel(rowIdle, "Idle Animation Slots")
+		local tIdle1, tIdle2 = sideToggle(rowIdle, 0, s(98)), sideToggle(rowIdle, s(106), s(98))
+		local rowSync = sideRow(s(52)); sideLabel(rowSync, "Sync Speed")
+		local tSync = sideToggle(rowSync, 0, s(50))
+		local rowGlobal = sideRow(s(44))
+		local _, sideGlobalSet = createSlider(rowGlobal, "Global Speed", 0.25, 5, scriptSettings.globalSpeed, 0, function(val)
+			scriptSettings.globalSpeed = val
+			saveSettings()
+			applyCurrentCharacterSpeeds()
+			if SM.paintOrigSliders then SM.paintOrigSliders() end
+		end, function()
+			if SM.speedTouched then SM.speedTouched(nil) end
+		end)
+		local rowAdv = sideRow(s(52)); sideLabel(rowAdv, "Advance Speed")
+		local tAdv = sideToggle(rowAdv, 0, s(50))
+		sideOrder += 1
+		local customHolder = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = sideOrder, ZIndex = 22}, vScroll)
+		new("UIListLayout", {Padding = UDim.new(0, s(6)), SortOrder = Enum.SortOrder.LayoutOrder}, customHolder)
+
+		local SPEED_ORDER = {"idle1animation", "idle2animation", "walkanimation", "runanimation", "jumpanimation", "fallanimation", "climbanimation", "swimidleanimation", "swimanimation"}
+		local sideCustomSet, sideBuiltAdv = {}, nil
+		local function buildSideCustom()
+			for _, child in ipairs(customHolder:GetChildren()) do
+				if child:IsA("GuiObject") then child:Destroy() end
+			end
+			table.clear(sideCustomSet)
+			if not scriptSettings.advanceSpeed then return end
+			for i, slot in ipairs(SPEED_ORDER) do
+				local wrap = new("Frame", {Size = UDim2.new(1, 0, 0, s(44)), BackgroundTransparency = 1, LayoutOrder = i, ZIndex = 22}, customHolder)
+				local _, setter = createSlider(wrap, tostring(shortNames[slot]) .. " Speed", 0.25, 5, scriptSettings.customSpeeds[slot] or 1, 0, function(val)
+					scriptSettings.customSpeeds[slot] = val
+					saveSettings()
+					applyCurrentCharacterSpeeds()
+					if SM.paintOrigSliders then SM.paintOrigSliders() end
+				end, function()
+					if SM.speedTouched then SM.speedTouched(slot) end
+				end)
+				sideCustomSet[slot] = setter
+			end
+		end
+		SM.paintSideSliders = function()
+			sideGlobalSet(tonumber(scriptSettings.globalSpeed) or 1)
+			for slot, setter in pairs(sideCustomSet) do setter(tonumber(scriptSettings.customSpeeds[slot]) or 1) end
+		end
+		SM.paintSide = function()
+			local sync = scriptSettings.syncAnimation and true or false
+			local adv = scriptSettings.advanceSpeed and true or false
+			paintToggle(tForce, scriptSettings.forceAnimation and true or false)
+			paintToggle(tEdit, scriptSettings.advanceAnimationEdit and true or false)
+			paintToggle(tIdle1, scriptSettings.idle1Enabled and true or false, "Idle 1")
+			paintToggle(tIdle2, scriptSettings.idle2Enabled and true or false, "Idle 2")
+			paintToggle(tSync, sync)
+			paintToggle(tAdv, adv)
+			rowIdle.Visible = scriptSettings.advanceAnimationEdit and true or false
+			rowGlobal.Visible = not sync
+			rowAdv.Visible = not sync
+			customHolder.Visible = (not sync) and adv
+			if adv ~= sideBuiltAdv then
+				sideBuiltAdv = adv
+				buildSideCustom()
+			end
+			SM.paintSideSliders()
+			refreshPreview()
+		end
+		tForce.MouseButton1Click:Connect(function() SM.act.force(); SM.paintSide() end)
+		tEdit.MouseButton1Click:Connect(function() SM.act.edit(); SM.paintSide() end)
+		tIdle1.MouseButton1Click:Connect(function() SM.act.idle1(); SM.paintSide() end)
+		tIdle2.MouseButton1Click:Connect(function() SM.act.idle2(); SM.paintSide() end)
+		tSync.MouseButton1Click:Connect(function() SM.act.sync(); SM.paintSide() end)
+		tAdv.MouseButton1Click:Connect(function() SM.act.adv(); SM.paintSide() end)
+
+		local function syncVertical()
+			if inVertical() then SM.paintSide() else refreshPreview() end
+		end
+
+		sb.cond = function() return inVertical() end
+		SM.animVerticalChanged = function()
+			syncVertical()
+			SM.refreshSidebars()
+		end
+
+		                                                                                                
+		local baseApply = SM.apply
+		SM.apply = function(mode)
+			if mode ~= "ANM" and sb.target then sb.set(false, 0, true) end
+			baseApply(mode)
+			syncVertical()
+		end
+
+		syncVertical()
+		SM.refreshSidebars()
+	end)
+	if not okV then warn("[UGC Anim Studio] ANM vertical panel error: " .. tostring(errV)) end
+end
+
+                                                                                                 
 do
 	local function createSitEditUI()
 		local MIN_HEIGHT, MAX_HEIGHT = -2, 5
@@ -3666,7 +4494,7 @@ do
 		}, panel)
 		pad(scroll, s(10), s(10), s(8), s(8))
 		new("UIListLayout", {Padding = UDim.new(0, s(6)), SortOrder = Enum.SortOrder.LayoutOrder}, scroll)
-		-- small confirm dialog shown over this panel (used by the x buttons)
+		                                                                     
 		local confirmDim = new("TextButton", {
 			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35, BorderSizePixel = 0,
 			Text = "", AutoButtonColor = false, Visible = false, ZIndex = 50,
@@ -3699,7 +4527,7 @@ do
 		end)
 
 		local order = 0
-		-- rows are grouped so the panel can switch between the "/e Slots" page and the "Sit Edit" page
+		                                                                                               
 		local group, curGroup = {none = {}, sit = {}, slots = {}}, "none"
 		local function addRow(height)
 			order += 1
@@ -3724,7 +4552,7 @@ do
 		end
 		curGroup = "sit"
 
-		-- Row: title + master switch
+		                             
 		local head = addRow(s(28))
 		new("TextLabel", {
 			Size = UDim2.new(1, -s(64), 1, 0), BackgroundTransparency = 1, Text = "Sit Edit", Font = Enum.Font.GothamBlack,
@@ -3735,7 +4563,7 @@ do
 		}, C.accent2, 0, Color3.new(0, 0, 0))
 		corner(toggle, s(7))
 
-		-- Row: current emote
+		                     
 		local currentRow = addRow(s(36))
 		local current = new("TextLabel", {
 			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "Sit emote: none selected", Font = Enum.Font.GothamBold,
@@ -3743,7 +4571,7 @@ do
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		}, currentRow)
 
-		-- Row: use selected / preview / clear
+		                                      
 		local actionRow = addRow(s(30))
 		local function third(index, text, bg, bgT, txt)
 			local b = mkBtn(actionRow, {
@@ -3756,7 +4584,119 @@ do
 		local preview = third(2, "▶ Preview", C.surfaceHi, 0.2, C.text)
 		local clear = third(3, "Clear", Color3.fromRGB(160, 80, 80), 0.35, WHITE)
 
-		-- Row: height card (the value is big and editable)
+		                                                                                                  
+		do
+			local isPC = uis.KeyboardEnabled and not uis.TouchEnabled
+			local setting = isPC and "sitKeyOn" or "sitButton"
+			local row = addRow(s(30))
+			new("TextLabel", {
+				Size = UDim2.new(1, -s(isPC and 160 or 64), 1, 0), BackgroundTransparency = 1, Text = isPC and "Sit keybind" or "On-screen Sit button", Font = Enum.Font.GothamBold,
+				TextSize = s(13), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
+			}, row)
+			local switch = mkBtn(row, {Text = "OFF", Size = UDim2.fromOffset(s(56), s(26)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), TextSize = s(13)}, C.surface, 0, C.textDim)
+			corner(switch, s(7))
+			local saved = type(scriptSettings.sitBtnPos) == "table" and scriptSettings.sitBtnPos or {0.85, 0.6}
+			local float = mkBtn(g, {Text = "Sit", Size = UDim2.fromOffset(s(58), s(58)), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(saved[1], saved[2]), TextSize = s(15), ZIndex = 60}, C.bg, 0.2, C.text)
+			corner(float, s(29)); stroke(float, C.accent2, 2, 0.2)
+			local function getHumanoid()
+				local character = lp.Character
+				return character and character:FindFirstChildOfClass("Humanoid")
+			end
+			local function paint()
+				local on = scriptSettings[setting] == true
+				switch.Text = on and "ON" or "OFF"
+				setBtn(switch, on and C.accent2 or C.surface, 0, on and Color3.new(0, 0, 0) or C.textDim)
+				float.Visible = on and not isPC
+			end
+			switch.MouseButton1Click:Connect(function()
+				scriptSettings[setting] = not scriptSettings[setting]
+				saveSettings()
+				paint()
+				SM.notify((isPC and "Sit keybind " or "Sit button ") .. (scriptSettings[setting] and "ON" or "OFF"))
+			end)
+			local function toggleSit()
+				local humanoid = getHumanoid()
+				if not humanoid or humanoid.Health <= 0 then return end
+				if humanoid.Sit then
+					humanoid.Sit = false
+					humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+					return false
+				end
+				emoteApi.sitPlayer()
+				return true
+			end
+			if isPC then
+				if type(scriptSettings.sitKey) ~= "string" then scriptSettings.sitKey = "V" end
+				                                                       
+				local RESERVED = {W = true, A = true, S = true, D = true, Space = true, Slash = true, Tab = true, LeftControl = true, RightShift = true, Unknown = true}
+				local listening = false
+				local keyBtn = mkBtn(row, {Text = scriptSettings.sitKey, Size = UDim2.fromOffset(s(90), s(26)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(62), 0.5, 0), TextSize = s(12)}, C.surfaceHi, 0.2, C.text)
+				corner(keyBtn, s(7))
+				keyBtn.MouseButton1Click:Connect(function()
+					listening = true
+					keyBtn.Text = "Press a key"
+					SM.notify("Press a key for Sit (Esc to cancel)")
+				end)
+				track(uis.InputBegan:Connect(function(input, gameProcessed)
+					if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+					local name = input.KeyCode.Name
+					if listening then
+						if name ~= "Escape" and RESERVED[name] then SM.notify(name .. " is already in use, pick another key"); return end
+						listening = false
+						if name ~= "Escape" then
+							scriptSettings.sitKey = name
+							saveSettings()
+							SM.notify("Sit key: " .. name)
+						end
+						keyBtn.Text = scriptSettings.sitKey
+					elseif not gameProcessed and scriptSettings.sitKeyOn and name == scriptSettings.sitKey then
+						local sat = toggleSit()
+						if sat ~= nil then SM.notify(sat and "Sit" or "Stand") end
+					end
+				end))
+			end
+			                                            
+			local press, pressAt, startPos, moved
+			float.InputBegan:Connect(function(input)
+				if press then return end
+				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+					press, pressAt, startPos, moved = input, input.Position, float.Position, false
+				end
+			end)
+			track(uis.InputChanged:Connect(function(input)
+				if not press then return end
+				local mine
+				if press.UserInputType == Enum.UserInputType.Touch then mine = input == press
+				else mine = input.UserInputType == Enum.UserInputType.MouseMovement end
+				if not mine then return end
+				local d = input.Position - pressAt
+				if not moved and Vector2.new(d.X, d.Y).Magnitude < 10 then return end
+				moved = true
+				local screen = g.AbsoluteSize
+				float.Position = UDim2.fromScale(
+					math.clamp(startPos.X.Scale + d.X / math.max(screen.X, 1), 0.04, 0.96),
+					math.clamp(startPos.Y.Scale + d.Y / math.max(screen.Y, 1), 0.06, 0.94))
+			end))
+			track(uis.InputEnded:Connect(function(input)
+				if not press then return end
+				if not (input == press or (press.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1)) then return end
+				press = nil
+				if moved then
+					scriptSettings.sitBtnPos = {float.Position.X.Scale, float.Position.Y.Scale}
+					saveSettings()
+					return
+				end
+				toggleSit()
+			end))
+			track(rs.Heartbeat:Connect(function()
+				if not float.Visible then return end
+				local humanoid = getHumanoid()
+				float.Text = (humanoid and humanoid.Sit) and "Stand" or "Sit"
+			end))
+			paint()
+		end
+
+		                                                   
 		local card = new("Frame", {
 			Size = UDim2.new(1, -s(6), 0, s(84)), BackgroundColor3 = C.surface, BackgroundTransparency = 0.35, BorderSizePixel = 0, LayoutOrder = (function() order += 1; return order end)(),
 		}, scroll)
@@ -3804,7 +4744,7 @@ do
 		}, slider)
 		round(sliderKnob)
 
-		-- Row: save preset
+		                   
 		local saveRow = addRow(s(30))
 		local nameBox = new("TextBox", {
 			Size = UDim2.new(1, -s(92), 1, 0), BackgroundColor3 = C.surface, BackgroundTransparency = 0.3, BorderSizePixel = 0, Text = "",
@@ -3831,20 +4771,20 @@ do
 		local note = addRow(s(34))
 		new("TextLabel", {
 			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-			Text = "Applies while sitting freely. On a seat or vehicle, Roblox's own sit pose is kept. You can also type \"sit\" in chat to sit.",
+			Text = "Applies while sitting freely. On a seat or vehicle, Roblox's own sit pose is kept.",
 			Font = Enum.Font.Gotham, TextSize = s(11), TextColor3 = C.textMuted,
 		}, note)
 
-		-- ===== /e Slots page =====
+		                            
 		curGroup = "slots"
-		local slotInfo = addRow(s(46))
+		local slotInfo = addRow(s(62))
 		new("TextLabel", {
 			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-			Text = "Replace the default chat emotes. Pick an emote in Discover / Saved / Recent, then press Set on a slot (or use Set as /e in a card's \u{22EF} menu). Type the command in chat (for example /e wave or /e dance2) to play it. R15 only.",
+			Text = "Replace the default chat emotes. Pick an emote in Discover / Saved / Recent, then press Set on a slot (or use Set as /e in a card's \u{22EF} menu). Type the command in chat (for example /e wave or /e dance2) to play it. Loop decides if the emote repeats (on by default for dance, dance2, dance3). Typing another /e emote switches to it. R15 only.",
 			Font = Enum.Font.Gotham, TextSize = s(11), TextColor3 = C.textMuted,
 		}, slotInfo)
 		local slotUi = {}
-		local selectedSlot -- tap a slot to highlight it, tap it again to unselect
+		local selectedSlot                                                        
 		for _, key in ipairs(emoteApi.E_SLOTS) do
 			local row = addRow(s(56))
 			row.BackgroundColor3, row.BackgroundTransparency, row.BorderSizePixel = C.surface, 0.35, 0
@@ -3852,18 +4792,32 @@ do
 			local rowStroke = stroke(row, C.stroke, 1, 0.6)
 			local rowHit = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false}, row)
 			new("TextLabel", {
-				Position = UDim2.fromOffset(s(10), s(7)), Size = UDim2.new(1, -s(140), 0, s(18)), BackgroundTransparency = 1, Text = "/e " .. key,
+				Position = UDim2.fromOffset(s(10), s(7)), Size = UDim2.new(1, -s(200), 0, s(18)), BackgroundTransparency = 1, Text = "/e " .. key,
 				Font = Enum.Font.GothamBold, TextSize = s(13), TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left,
 			}, row)
 			local sub = new("TextLabel", {
-				Position = UDim2.fromOffset(s(10), s(29)), Size = UDim2.new(1, -s(140), 0, s(18)), BackgroundTransparency = 1, Text = "",
+				Position = UDim2.fromOffset(s(10), s(29)), Size = UDim2.new(1, -s(200), 0, s(18)), BackgroundTransparency = 1, Text = "",
 				Font = Enum.Font.Gotham, TextSize = s(11), TextColor3 = C.textDim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 			}, row)
 			local useBtn = mkBtn(row, {Text = "Set", Size = UDim2.fromOffset(s(46), s(28)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(70), 0.5, 0), TextSize = s(12)}, C.surfaceHi, 0.15, C.text)
 			local previewBtn = mkBtn(row, {Text = "\u{25B6}", Size = UDim2.fromOffset(s(26), s(28)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(38), 0.5, 0), TextSize = s(12)}, C.surfaceHi, 0.15, C.text)
 			local clearSlot = mkBtn(row, {Text = "\u{00D7}", Size = UDim2.fromOffset(s(26), s(28)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(8), 0.5, 0), TextSize = s(16)}, Color3.fromRGB(160, 80, 80), 0.35, WHITE)
 			corner(useBtn, s(7)); corner(previewBtn, s(7)); corner(clearSlot, s(7))
-			slotUi[key] = {row = row, stroke = rowStroke, sub = sub, preview = previewBtn, clear = clearSlot}
+			local loopBtn = mkBtn(row, {Text = "Loop", Size = UDim2.fromOffset(s(62), s(28)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(124), 0.5, 0), TextSize = s(10)}, C.surfaceHi, 0.15, C.text)
+			corner(loopBtn, s(7))
+			local function paintLoop()
+				local on = emoteApi.getELoop(key)
+				loopBtn.Text = on and "Loop ON" or "Loop OFF"
+				setBtn(loopBtn, on and C.accent2 or C.surfaceHi, on and 0 or 0.15, on and Color3.new(0, 0, 0) or C.textDim)
+			end
+			paintLoop()
+			loopBtn.MouseButton1Click:Connect(function()
+				local on = not emoteApi.getELoop(key)
+				emoteApi.setELoop(key, on)
+				paintLoop()
+				SM.notify("/e " .. key .. (on and ": loop ON" or ": loop OFF"))
+			end)
+			slotUi[key] = {row = row, stroke = rowStroke, sub = sub, preview = previewBtn, clear = clearSlot, paintLoop = paintLoop}
 			rowHit.MouseButton1Click:Connect(function()
 				selectedSlot = (selectedSlot == key) and nil or key
 				for otherKey, other in pairs(slotUi) do
@@ -3876,7 +4830,7 @@ do
 			useBtn.MouseButton1Click:Connect(function()
 				if not emoteUi.active then toast("Pick an emote in Discover / Saved / Recent first", "bad"); return end
 				emoteApi.setESlot(key, emoteUi.active.Id, emoteUi.active.Name)
-				toast("/e " .. key .. ": " .. tostring(emoteUi.active.Name), "ok")
+				SM.notify("/e " .. key .. ": " .. tostring(emoteUi.active.Name))
 			end)
 			previewBtn.MouseButton1Click:Connect(function()
 				local entry = emoteApi.getESlot(key)
@@ -3887,7 +4841,7 @@ do
 				if not emoteApi.getESlot(key) then return end
 				askConfirm("Reset /e " .. key .. " to the default emote?", function()
 					emoteApi.setESlot(key, nil)
-					toast("/e " .. key .. " back to default")
+					SM.notify("/e " .. key .. " back to default")
 				end)
 			end)
 		end
@@ -3902,6 +4856,7 @@ do
 				ui.stroke.Color, ui.stroke.Thickness, ui.stroke.Transparency = on and C.accent2 or C.stroke, on and 2 or 1, on and 0 or 0.6
 				setBtn(ui.preview, C.surfaceHi, entry and 0.15 or 0.55, entry and C.text or C.textMuted)
 				setBtn(ui.clear, Color3.fromRGB(160, 80, 80), entry and 0.35 or 0.65, entry and WHITE or C.textMuted)
+				if ui.paintLoop then ui.paintLoop() end
 			end
 		end
 		curGroup = "sit"
@@ -3920,7 +4875,7 @@ do
 			updateValue()
 		end
 
-		local selectedPreset -- tap a preset to highlight it, tap it again to unselect
+		local selectedPreset                                                          
 		local function refreshPresets()
 			for _, child in ipairs(presetList:GetChildren()) do
 				if child:IsA("GuiObject") then child:Destroy() end
@@ -3953,29 +4908,25 @@ do
 					refreshPresets()
 				end)
 				new("TextLabel", {
-					Position = UDim2.fromOffset(s(10), s(5)), Size = UDim2.new(1, -s(212), 0, s(18)), BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(s(10), s(5)), Size = UDim2.new(1, -s(182), 0, s(18)), BackgroundTransparency = 1,
 					Text = tostring(preset.Name or ("Sit " .. index)), Font = Enum.Font.GothamBold, TextSize = s(13), TextColor3 = C.text,
 					TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 				}, item)
 				new("TextLabel", {
-					Position = UDim2.fromOffset(s(10), s(25)), Size = UDim2.new(1, -s(212), 0, s(16)), BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(s(10), s(25)), Size = UDim2.new(1, -s(182), 0, s(16)), BackgroundTransparency = 1,
 					Text = preset.EmoteId and tostring(preset.EmoteName or ("Emote " .. tostring(preset.EmoteId))) or "(keeps current emote)",
 					Font = Enum.Font.Gotham, TextSize = s(11), TextColor3 = C.textDim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 				}, item)
 				local pill = new("TextLabel", {
-					AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(124), 0.5, 0), Size = UDim2.fromOffset(s(70), s(26)),
+					AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(94), 0.5, 0), Size = UDim2.fromOffset(s(70), s(26)),
 					BackgroundColor3 = C.accent2, BorderSizePixel = 0, Text = "H " .. heightText(height), Font = Enum.Font.GothamBlack,
 					TextSize = s(12), TextColor3 = Color3.new(0, 0, 0),
 				}, item)
 				round(pill)
 				local applyBtn = mkBtn(item, {
-					Text = "Apply", Size = UDim2.fromOffset(s(52), s(26)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(66), 0.5, 0), TextSize = s(11),
+					Text = "Apply", Size = UDim2.fromOffset(s(52), s(26)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(36), 0.5, 0), TextSize = s(11),
 				}, C.surfaceHi, 0.15, C.text)
 				corner(applyBtn, s(7))
-				local updateBtn = mkBtn(item, {
-					Text = "↻", Size = UDim2.fromOffset(s(26), s(26)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(36), 0.5, 0), TextSize = s(14),
-				}, C.surface, 0.2, C.textDim)
-				corner(updateBtn, s(7))
 				local deleteBtn = mkBtn(item, {
 					Text = "×", Size = UDim2.fromOffset(s(26), s(26)), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -s(6), 0.5, 0), TextSize = s(16),
 				}, Color3.fromRGB(160, 80, 80), 0.35, WHITE)
@@ -3987,15 +4938,7 @@ do
 					saveSettings()
 					emoteApi.refreshSit()
 					refresh()
-					toast("Applied: " .. tostring(preset.Name), "ok")
-				end)
-				updateBtn.MouseButton1Click:Connect(function()
-					local chosen = scriptSettings.sitEmote
-					if type(chosen) == "table" and chosen.Id then preset.EmoteId, preset.EmoteName = chosen.Id, chosen.Name end
-					preset.Height = tonumber(scriptSettings.sitHeight) or 0
-					savePresets()
-					refresh()
-					toast("Preset updated with the current emote and height")
+					SM.notify("Sit preset: " .. tostring(preset.Name))
 				end)
 				deleteBtn.MouseButton1Click:Connect(function()
 					askConfirm("Delete this Sit preset?\n" .. tostring(preset.Name or ("Sit " .. index)), function()
@@ -4045,13 +4988,14 @@ do
 		toggle.MouseButton1Click:Connect(function()
 			scriptSettings.sitEnabled = not scriptSettings.sitEnabled
 			saveSettings()
+			SM.notify("Sit emote " .. (scriptSettings.sitEnabled and "ON" or "OFF"))
 			emoteApi.refreshSit()
 			refresh()
 		end)
 		useSelected.MouseButton1Click:Connect(function()
 			if not emoteUi.active then toast("Pick an emote in Discover / Saved / Recent first", "bad"); return end
 			emoteApi.setSitEmote(emoteUi.active.Id, emoteUi.active.Name)
-			toast("Sit emote set: " .. tostring(emoteUi.active.Name), "ok")
+			SM.notify("Sit emote: " .. tostring(emoteUi.active.Name))
 		end)
 		preview.MouseButton1Click:Connect(function()
 			local selected = scriptSettings.sitEmote
@@ -4064,7 +5008,7 @@ do
 			saveSettings()
 			emoteApi.refreshSit()
 			refresh()
-			toast("Sit emote cleared")
+			SM.notify("Sit emote cleared")
 		end)
 		savePreset.MouseButton1Click:Connect(function()
 			local chosen = scriptSettings.sitEmote
@@ -4081,7 +5025,7 @@ do
 			toast("Saved preset: " .. name, "ok")
 		end)
 
-		-- Keep the same free-sit protections and adjustable support platform as the source Emote Studio.
+		                                                                                                 
 		local platform, protected = nil, nil
 		local function destroyPlatform()
 			local old = platform
@@ -4145,7 +5089,7 @@ do
 			platform.CFrame = CFrame.new(rootPart.Position.X, topY - 0.25, rootPart.Position.Z)
 		end
 		local function sitStep(doPlatform)
-			if not emoteApi.state.sitPlaying and not platform and not protected then return end -- nothing to maintain or clean up
+			if not emoteApi.state.sitPlaying and not platform and not protected then return end                                   
 			local character = lp.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			local state = emoteApi.state
@@ -4162,6 +5106,20 @@ do
 				releaseProtection()
 			end
 		end
+		                                                                                                            
+		track(rs.Heartbeat:Connect(function()
+			local character = lp.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if not humanoid or not humanoid.Sit or humanoid.SeatPart or humanoid.Health <= 0 then return end
+			local root = humanoid.RootPart
+			if not root or root.Anchored then return end
+			local spin = root.AssemblyAngularVelocity
+			root.AssemblyAngularVelocity = Vector3.new(0, spin.Y, 0)
+			if root.CFrame.UpVector.Y < 0.995 then
+				local _, yaw = root.CFrame:ToOrientation()
+				root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+			end
+		end))
 		track(rs.Heartbeat:Connect(function() sitStep(false) end))
 		track(rs.Stepped:Connect(function() sitStep(true) end))
 		track(rs.RenderStepped:Connect(function() sitStep(false) end))
@@ -4185,7 +5143,7 @@ do
 	end
 end
 
--- Emote wheel editor and floating icon are kept in their own scope to avoid increasing the main chunk's local count.
+                                                                                                                     
 do
 	local function createEmoteWheel()
 		local api = {}
@@ -4300,13 +5258,13 @@ do
 			end
 		end
 
-		-- ===== Carousel editor: always-on docked floating window (minimizes to a wrench icon) =====
+		                                                                                             
 		local refreshAll, nav, sync, winToast, menuRefresh
-		local B = math.max(s(32), 32) -- compact touch target
-		local modeOn = false -- EMO mode is active
+		local B = math.max(s(32), 32)                        
+		local modeOn = false                      
 		local minimized = scriptSettings.wheelMin == true
-		local cursor = 1 -- slot of the emote that is centered (and edited) in the carousel
-		local mem = setmetatable({}, {__mode = "k"}) -- remembered cursor per preset
+		local cursor = 1                                                                   
+		local mem = setmetatable({}, {__mode = "k"})                                
 		local function curPage() return wheelData.pages[wheelData.cur] end
 		local function isPress(input)
 			return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
@@ -4324,7 +5282,7 @@ do
 			if emoteApi.onWheelSide then emoteApi.onWheelSide(scriptSettings.wheelSide) end
 		end
 
-		-- ===== shared preset / emote actions =====
+		                                            
 		local function changedActive(message)
 			wheelData.used = true
 			saveWheel()
@@ -4443,12 +5401,12 @@ do
 			end)
 		end
 
-		-- ===== floating window (docked beside the main GUI) =====
+		                                                           
 		local PW = s(8)
 		local WW, WH = math.max(s(236), 226), math.max(s(290), 270)
 		local SW, SY = WW - B - PW * 3, PW * 2 + B
 		local SH = WH - SY - s(42) - PW
-		-- host: mirrors the main GUI's position / size / UIScale every frame, so the editor is laid out in the same coordinate space
+		                                                                                                                             
 		local host = new("Frame", {
 			Name = "WheelHost", AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 30,
 		}, g)
@@ -4469,14 +5427,14 @@ do
 		}, C.surface, 0.2, C.text)
 		corner(prevPreset, s(10)); corner(nextPreset, s(10)); corner(minWinBtn, s(10)); corner(nameBtn, s(10)); pad(nameBtn, s(8), s(8))
 
-		-- minimized state: a small wrench icon docked beside the main GUI
+		                                                                  
 		local DS = math.max(s(38), 36)
 		local dockIcon = mkBtn(host, {Text = "🔧", Size = UDim2.fromOffset(DS, DS), TextSize = s(18), Visible = false, ZIndex = 30, Active = true}, C.overlay, 0.1, C.text)
 		round(dockIcon)
 		local dockStroke = stroke(dockIcon, C.accent2, 1, 0.45)
 		dockIcon.AnchorPoint = Vector2.new(0.5, 0.5)
 		local dockScale = new("UIScale", {}, dockIcon)
-		local anim = {win = 0, dock = 0, dockLast = 0} -- 0..1 show progress of the editor window / wrench icon
+		local anim = {win = 0, dock = 0, dockLast = 0}                                                         
 		local function setMinimized(value)
 			minimized = value and true or false
 			scriptSettings.wheelMin = minimized
@@ -4485,7 +5443,7 @@ do
 		minWinBtn.MouseButton1Click:Connect(function() setMinimized(true) end)
 		dockIcon.MouseButton1Click:Connect(function() setMinimized(false) end)
 
-		-- stage: 3 reusable avatar viewports, depth overlays, arrows
+		                                                             
 		local stage = new("Frame", {Position = UDim2.fromOffset(PW, SY), Size = UDim2.fromOffset(SW, SH), BackgroundTransparency = 1, Active = true, ClipsDescendants = true}, win)
 		local ROLE = {
 			[0] = {x = 0.5, y = 0.46, w = 0.46, h = 0.95, t = 0, c = WHITE, yaw = 0, spin = 1, z = 3},
@@ -4522,7 +5480,7 @@ do
 		local emptyAdd = mkBtn(empty, {Text = "➕  Add Emote", Size = UDim2.new(1, 0, 0, B), Position = UDim2.fromScale(0, 0.55), TextSize = s(14), ZIndex = 7}, C.accent2, 0, Color3.new(0, 0, 0))
 		corner(emptyAdd, s(10))
 
-		-- right column: Create Preset / Add Emote / Replace Emote / Delete Emote
+		                                                                         
 		local function sideButton(glyph, row, bg)
 			local button = mkBtn(win, {Text = glyph, Size = UDim2.fromOffset(B, B), Position = UDim2.fromOffset(WW - PW - B, SY + (B + PW) * (row - 1)), TextSize = s(20)}, bg, 0.2, C.text)
 			corner(button, s(10)); stroke(button, C.stroke, 1, 0.5)
@@ -4533,7 +5491,7 @@ do
 		local replaceBtn = sideButton("🔁", 3, C.accent2)
 		local deleteBtn = sideButton("🗑️", 4, Color3.fromRGB(120, 66, 66))
 
-		-- footer: crossfading emote name + position
+		                                            
 		local footer = new("Frame", {Position = UDim2.fromOffset(PW, SY + SH + PW), Size = UDim2.fromOffset(SW, s(38)), BackgroundTransparency = 1}, win)
 		local nameA = new("TextLabel", {Size = UDim2.new(1, 0, 0, s(22)), BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = s(14), TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd}, footer)
 		local nameB = new("TextLabel", {Size = nameA.Size, BackgroundTransparency = 1, Font = Enum.Font.GothamBlack, TextSize = s(14), TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = 1}, footer)
@@ -4548,7 +5506,7 @@ do
 			nameA, nameB = nameB, nameA
 		end
 
-		-- in-window toast (with optional Undo)
+		                                       
 		local toastBar = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -PW), Size = UDim2.new(1, -PW * 2, 0, B),
 			BackgroundColor3 = C.overlay, BackgroundTransparency = 0.05, BorderSizePixel = 0, Visible = false, ZIndex = 40,
@@ -4579,7 +5537,7 @@ do
 			if action then action() end
 		end)
 
-		-- delete-preset confirmation (inside the editor window)
+		                                                        
 		local confirmIndex
 		local confirmBg = new("TextButton", {
 			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 50,
@@ -4618,7 +5576,7 @@ do
 			if index and wheelData.pages[index] then deletePreset(index) end
 		end)
 
-		-- preset menu: rename, favorite, duplicate, preset list
+		                                                        
 		local menu = new("TextButton", {
 			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 20,
 		}, win)
@@ -4642,7 +5600,7 @@ do
 		}, card)
 		new("UIListLayout", {Padding = UDim.new(0, s(4)), SortOrder = Enum.SortOrder.LayoutOrder}, presetList)
 
-		-- ===== carousel engine: 3 reusable rigs, rebound (never recreated) while navigating =====
+		                                                                                           
 		local active, dirty, building = false, false, false
 		local function stopTrack(rec)
 			if emoteUi.previews then emoteUi.previews[rec.vp] = nil end
@@ -4659,12 +5617,12 @@ do
 					if not rec.animator then
 						local rig, animator = buildRig(rec.vp)
 						if rig then
-							spinning[rig] = nil -- orientation is driven by the carousel, not the global spinner
-							rec.rig, rec.animator = rig, animator
+							spinning[rig] = nil                                                                 
+							rec.rig, rec.animator, rec.lastAng = rig, animator, nil
 							local cam = rec.vp.CurrentCamera
 							if cam then cam.CFrame = CFrame.lookAt(Vector3.new(0, 0.4, 9.5), Vector3.new(0, -0.4, 0)) end
 						end
-						task.wait(0.15) -- stagger the clones to avoid a hitch
+						task.wait(0.15)                                       
 					end
 				end
 				dirty, building = false, false
@@ -4677,7 +5635,7 @@ do
 			rec.gen += 1
 			local gen = rec.gen
 			task.spawn(function()
-				task.wait(0.12 * rec.idx) -- staggered loading
+				task.wait(0.12 * rec.idx)                     
 				for _ = 1, 40 do
 					if rec.gen ~= gen or not active then return end
 					if rec.animator then
@@ -4705,13 +5663,13 @@ do
 		end
 		local function place(rec, role)
 			local r = ROLE[role]
-			rec.tok += 1 -- cancels a pending jump entrance
+			rec.tok += 1                                   
 			tw(rec.vp, 0.38, {Position = UDim2.fromScale(r.x, r.y), Size = UDim2.fromScale(r.w, r.h), ImageTransparency = r.t, ImageColor3 = r.c}, Enum.EasingStyle.Quad)
 			tw(rec.yaw, 0.38, {Value = r.yaw}, Enum.EasingStyle.Quad)
 			tw(rec.spin, 0.38, {Value = r.spin}, Enum.EasingStyle.Quad)
 			rec.vp.ZIndex = r.z
 		end
-		-- a rig that has to change sides or emote: fade out, rebind, fade in from the travel direction
+		                                                                                               
 		local function jump(rec, role, entry, direction)
 			rec.tok += 1
 			local tok, r = rec.tok, ROLE[role]
@@ -4815,7 +5773,7 @@ do
 			sync(direction)
 		end
 
-		-- ===== preset menu =====
+		                          
 		menuRefresh = function()
 			local page = curPage()
 			if not nameBox:IsFocused() then nameBox.Text = tostring(page.name or "") end
@@ -4849,7 +5807,7 @@ do
 			sync()
 		end
 
-		-- ===== wiring =====
+		                     
 		createBtn.MouseButton1Click:Connect(createPreset)
 		addBtn.MouseButton1Click:Connect(addEmote)
 		emptyAdd.MouseButton1Click:Connect(addEmote)
@@ -4880,7 +5838,7 @@ do
 		win.InputChanged:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseWheel and not menu.Visible then step(input.Position.Z > 0 and -1 or 1) end
 		end)
-		-- swipe / drag with threshold and momentum
+		                                           
 		local drag
 		stage.InputBegan:Connect(function(input)
 			if isPress(input) and not menu.Visible then
@@ -4906,7 +5864,7 @@ do
 			end
 			drag = nil
 		end))
-		-- visibility, docking and avatar rotation
+		                                          
 		track(rs.RenderStepped:Connect(function(dt)
 			local live = alive() and g.Enabled
 			local show = live and modeOn and mf.Visible and not emoteApi.guiHiding
@@ -4929,12 +5887,12 @@ do
 			host.AnchorPoint, host.Position, host.Size = mf.AnchorPoint, mf.Position, mf.Size
 			local screen, mp, ms = g.AbsoluteSize, mf.AbsolutePosition, mf.AbsoluteSize
 			local mw, mh = mf.Size.X.Offset, mf.Size.Y.Offset
-			local k = math.max(mh / WH, 0.3) -- exactly the main GUI's height (in the host's own units)
+			local k = math.max(mh / WH, 0.3)                                                           
 			local w, gap = WW * k, 10
 			local side = sideOf()
 			if side == "Right" and mp.X + ms.X + (gap + w) * sc > screen.X - 4 and mp.X - (gap + w) * sc >= 4 then side = "Left"
 			elseif side == "Left" and mp.X - (gap + w) * sc < 4 and mp.X + ms.X + (gap + w) * sc <= screen.X - 4 then side = "Right" end
-			-- wrench icon: pops in / out next to the main window
+			                                                     
 			if anim.dock > 0 then
 				local ed = (wantDock and EASE.Back or EASE.Quad)(anim.dock)
 				local shown = math.clamp(ed, 0, 1)
@@ -4949,7 +5907,7 @@ do
 				end
 			end
 			anim.dockLast = anim.dock
-			-- editor window: scales up and slides out from behind the main window (reverse when hiding)
+			                                                                                            
 			if active or anim.win > 0 then
 				local ew = (wantWin and EASE.Back or EASE.Quad)(anim.win)
 				local shown = math.clamp(ew, 0, 1)
@@ -4962,7 +5920,12 @@ do
 				if active then
 					for _, rec in ipairs(pool) do
 						if rec.rig and rec.rig.Parent and rec.vp.ImageTransparency < 0.99 then
-							rec.rig:PivotTo(CFrame.Angles(0, math.pi + rec.yaw.Value + rec.spin.Value * spinAngle, 0))
+							local ang = math.pi + rec.yaw.Value + rec.spin.Value * spinAngle
+							                                                                                                     
+							if not rec.lastAng or math.abs(ang - rec.lastAng) > 0.004 then
+								rec.lastAng = ang
+								rec.rig:PivotTo(CFrame.Angles(0, ang, 0))
+							end
 						end
 					end
 				end
@@ -4972,7 +5935,7 @@ do
 		api.stopAll = function() setActive(false); pcall(function() win:Destroy() end); pcall(function() host:Destroy() end) end
 
 
-		-- ===== < > bar around the native emote wheel =====
+		                                                    
 		do
 			local navGui = Instance.new("ScreenGui")
 			navGui.Name = "UgcWheelNav"
@@ -5122,7 +6085,7 @@ do
 		api.closeEditor = function() end
 		api.setMode = function(enabled)
 			modeOn = enabled and true or false
-			holder.Visible = true -- the native-wheel icon stays visible in ANM and EMO
+			holder.Visible = true                                                      
 		end
 		holder.Visible = true
 		api.refresh = function() if refreshAll then refreshAll() end end
@@ -5138,7 +6101,7 @@ do
 	end
 end
 
-editToggle.MouseButton1Click:Connect(function()
+SM.act.edit = function()
     scriptSettings.advanceAnimationEdit = not scriptSettings.advanceAnimationEdit
     editToggle.Text = scriptSettings.advanceAnimationEdit and "ON" or "OFF"
     setBtn(editToggle, scriptSettings.advanceAnimationEdit and C.accent2 or C.surface, 0, scriptSettings.advanceAnimationEdit and Color3.new(0,0,0) or C.textDim)
@@ -5170,7 +6133,8 @@ editToggle.MouseButton1Click:Connect(function()
     updateIdleEditButtons()
     refreshSlotButtons()
     updateSelection()
-end)
+end
+editToggle.MouseButton1Click:Connect(function() SM.act.edit(); if SM.paintSide then SM.paintSide() end end)
 
 
 local function runMasterPlayback(myGen, payload, slot, tracks)
@@ -6133,7 +7097,7 @@ do
 		local wearBtn = mkBtn(cardActions, {Text = "▶ Wear", Size = UDim2.new(0.5, -s(3), 1, 0), Position = UDim2.new(0.5, s(3), 0, 0), TextSize = s(12), ZIndex = 6}, C.surfaceHi, 0.15, C.text)
 		corner(wearBtn, s(6))
 
-		-- edit icon in the card's top-right corner: rename this preset
+		                                                               
 		local editBtn = mkBtn(box, {Text = "✏️", Size = UDim2.fromOffset(s(28), s(28)), Position = UDim2.new(1, -s(32), 0, s(4)), TextSize = s(15), ZIndex = 7}, C.overlay, 0.4, C.textDim)
 		round(editBtn)
 
@@ -6213,7 +7177,7 @@ do
 			task.delay(0.6, beginEdit)
 		end
 
-		-- live preview: cycles through the preset's animations like the other tabs' cards
+		                                                                                  
 		task.spawn(function()
 			task.wait(0.14 * idx)
 			if not box.Parent then return end
@@ -6263,7 +7227,7 @@ do
 		end)
 	end
 
-	-- the Presets tab draws its cards in the same grid as the other tabs
+	                                                                     
 	local baseDrawGridPage = drawGridPage
 	drawGridPage = function(dataList)
 		if currentTab ~= "Presets" then return baseDrawGridPage(dataList) end
@@ -6577,6 +7541,12 @@ clearBtn.MouseButton1Click:Connect(function()
 	runSearch("")
 end)
 
+emoteUi.redraw = function()
+	if contentMode == "EMO" and drawGridPage then
+		drawGridPage(currentTab ~= "Discover" and savedTabList or searchResults)
+	end
+end
+
 prevBtn.MouseButton1Click:Connect(function()
 	if pagingBusy or currentPageIndex <= 1 then return end
 	currentPageIndex -= 1
@@ -6667,7 +7637,7 @@ settingsBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Update log (✉ button in the top bar)
+                                       
 do
 local mailBtn = mkBtn(top, {Text = "✉", Size = UDim2.fromOffset(s(30), s(30)), Position = UDim2.new(1, -PAD - s(138), 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), TextSize = s(17)}, C.surface, 0.2, C.textDim)
 corner(mailBtn, s(8))
@@ -6679,6 +7649,14 @@ pad(logScroll, s(14), s(14), s(10), s(10))
 local LOG_TEXT = table.concat({
 	'<b>What\'s new</b>',
 	'',
+	'<b>v
+</b>',
+	'•  <b>New: Sit button / keybind (EMO, Sit Edit).</b> Sit or stand in one press. Phones and tablets get a button on screen that you can drag. PC gets a keybind (V by default) that you can change.',
+	'•  <b>New: Vertical Edit (ANM).</b> Turn it on in Settings to get a separate side panel on the left with its own animation controls (Advance Animation Edit, Idle slots, Sync, Global and Advance Speed).',
+	'•  <b>Type a speed.</b> Every speed slider now has a number box: tap it and type a value (0 - 50).',
+	'•  <b>New: speed preview.</b> The side panel shows your avatar live while you change speeds. Advance Speed ON: the animation of the slider you touch, looping at its speed. Advance Speed OFF: your animations play one after the other at the Global Speed.',
+	'•  <b>New: roller panels.</b> Vertical panels no longer hide with the GUI.',
+	'',
 	'<b>v1.3.5</b>',
 	'•  <b>ANM / EMO switch.</b> The badge at the top-left shows the current mode; tap it to swap. Settings follow the mode, and the native emote wheel icon stays visible in both.',
 	'•  <b>Wheel editor (EMO).</b> A floating 3D avatar carousel beside the GUI (side set in Settings). Swipe, scroll or use the arrows; create, add and delete (with undo) presets with the icon buttons. It now animates in and out, and the – button shrinks it into a 🔧 icon.',
@@ -6686,13 +7664,18 @@ local LOG_TEXT = table.concat({
 	'•  <b>Pause.</b> The Stop button under the preview is now Pause / Resume.',
 	'•  <b>New: /e emotes (EMO).</b> Replace the chat emotes /e wave, /e cheer, /e point, /e laugh, /e dance, /e dance2 and /e dance3 with any emote. Type the command in chat to play yours instead of the default one (R15 only).',
 	'•  <b>New: Slots tab (EMO).</b> The fourth tab holds two pages: /e Slots and Sit Edit. Each slot has Set (uses the emote you selected), a preview button that plays in the preview window, and an x to reset it (with a confirmation). Tap a slot to highlight it, tap again to unselect.',
-	'•  <b>Sit Edit.</b> Save Sit presets (emote + sit height, shown as H +0.35) and apply them in one tap. The page uses the whole panel, previews play in the preview window, the x asks first, and tapping a preset highlights it (tap again to unselect). Typing sit (or sit followed by any text) in chat sits you down. The Sit settings were removed from Settings; use the ON / OFF switch in Sit Edit.',
+	'•  <b>Sit Edit.</b> Save Sit presets (emote + sit height, shown as H +0.35) and apply them in one tap. The page uses the whole panel, previews play in the preview window, the x asks first, and tapping a preset highlights it (tap again to unselect).',
 	'•  <b>Card menu.</b> Tap ⋯ on an emote card to Set as Sit or Set as any /e slot. The menu is slightly see-through.',
 	'•  <b>Smoother EMO tabs.</b> Cards no longer download emotes on their own; tap a card once to load its preview. Newly loaded emotes are saved to a small separate file.',
+	'•  <b>Sliders on touch.</b> Touching a slider no longer jumps to the touched spot; it follows your finger from where it is, and only after a sideways drag, so swiping up or down just scrolls.',
+	'•  <b>Window.</b> The GUI can no longer be dragged or resized off the screen.',
+	'•  <b>LCtrl</b> (PC) hides / opens the GUI window; the icons stay visible and a short notice slides in from the top.',
 	'•  The update log opens by itself only the first time a new version runs.',
 	'',
 	'<b>v1.2.2</b>',
 	'•  <b>New: resize the window.</b> Drag the little corner at the bottom right to make it bigger or smaller. It remembers your size.',
+	'•  <b>New: drag bar.</b> A small • • • bar sits under the window. Grab it to move the window around.',
+	'•  <b>New: update log.</b> Tap ✉ at the top to read what changed. It opens by itself the first time a new version runs.',
 	'',
 	'<font color="#9AA1B8">Tip: tap ? to learn how to search.</font>',
 }, "\n")
@@ -6728,6 +7711,7 @@ local introTargets = nil
 
 local function hideToPill()
 	emoteApi.guiHiding = true
+	if SM.refreshSidebars then SM.refreshSidebars() end
 	introTargets = collectFade(mf)
 	for _, tg in ipairs(introTargets) do
 		local props
@@ -6750,6 +7734,7 @@ local function showFromPill()
 	emoteApi.guiHiding = false
 	pill.Visible = false
 	mf.Visible = true
+	if SM.refreshSidebars then SM.refreshSidebars() end
 	local targets = introTargets or collectFade(mf)
 	for _, tg in ipairs(targets) do
 		if tg.obj.Parent then
@@ -6766,7 +7751,7 @@ end
 
 closeBtn.MouseButton1Click:Connect(hideToPill)
 minBtn.MouseButton1Click:Connect(hideToPill)
-do -- the UGC icon can be dragged; a tap (no movement) still opens the window
+do                                                                           
 	local pDragging, pMoved, pStart, pCenter = false, false, nil, nil
 	local DRAG_THRESHOLD = 6
 	pill.InputBegan:Connect(function(input)
@@ -6856,7 +7841,7 @@ track(uis.InputEnded:Connect(function(input)
 	end
 end))
 
--- Drag bar under the window (grab it to move the window)
+                                                         
 pcall(function()
 	local function isPressX(i) return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch end
 	local function isMoveX(i) return i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch end
@@ -6901,8 +7886,8 @@ end)
 
 track(g:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() SM.clampMain() end))
 
--- PC notification: no permanent bar. LCtrl hides / shows the window (the icons stay), and a short notice slides in from the top.
--- Clicking the notice toggles the window too. Separate ScreenGui so it can show even while the window is hidden.
+                                                                                                                                 
+                                                                                                                 
 local hintGui = Instance.new("ScreenGui")
 hintGui.Name = "UgcAnimStudioHint"
 hintGui.ResetOnSpawn = false
@@ -6994,7 +7979,7 @@ runSearch("")
 
 env.UgcAnimStudio = {gui = g, main = mf}
 
--- open the update log automatically only the first time this version runs
+                                                                          
 if scriptSettings.seenLogVersion ~= SCRIPT_VERSION then
 	scriptSettings.seenLogVersion = SCRIPT_VERSION
 	saveSettings()
