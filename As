@@ -7649,8 +7649,7 @@ pad(logScroll, s(14), s(14), s(10), s(10))
 local LOG_TEXT = table.concat({
 	'<b>What\'s new</b>',
 	'',
-	'<b>v
-</b>',
+	'<b>v1.3.6</b>',
 	'•  <b>New: Sit button / keybind (EMO, Sit Edit).</b> Sit or stand in one press. Phones and tablets get a button on screen that you can drag. PC gets a keybind (V by default) that you can change.',
 	'•  <b>New: Vertical Edit (ANM).</b> Turn it on in Settings to get a separate side panel on the left with its own animation controls (Advance Animation Edit, Idle slots, Sync, Global and Advance Speed).',
 	'•  <b>Type a speed.</b> Every speed slider now has a number box: tap it and type a value (0 - 50).',
