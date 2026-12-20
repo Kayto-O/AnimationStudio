@@ -413,6 +413,7 @@ if scriptSettings.wheelMin == nil then scriptSettings.wheelMin = false end
 if scriptSettings.emoteVertical == nil then scriptSettings.emoteVertical = false end
 if scriptSettings.animVertical == nil then scriptSettings.animVertical = false end
 if scriptSettings.antiLag == nil then scriptSettings.antiLag = false end
+if scriptSettings.sitStraight == nil then scriptSettings.sitStraight = true end
 
                                                                         
 local PLAYBACK_DEFAULTS = {
@@ -4119,6 +4120,22 @@ local function createEmoteControls()
 		paintAnti(); saveSettings()
 		if emoteUi.redraw then emoteUi.redraw() end
 	end)
+	local straightLabel = addSettingLabel("Sit Upright", settingsY + s(210))
+	straightLabel.Visible = false
+	local straightBtn = mkBtn(setScroll, {Text = "ON", Size = UDim2.fromOffset(s(90), s(25)), Position = UDim2.fromOffset(0, settingsY + s(240)), TextSize = s(13), ZIndex = 22, Visible = false}, C.surfaceHi, 0.2, C.text)
+	corner(straightBtn, s(6))
+	SM.emo[#SM.emo + 1] = straightLabel
+	SM.emo[#SM.emo + 1] = straightBtn
+	local function paintStraight()
+		local on = scriptSettings.sitStraight ~= false
+		straightBtn.Text = on and "ON" or "OFF"
+		setBtn(straightBtn, on and C.accent2 or C.surfaceHi, 0.2, on and Color3.new(0, 0, 0) or C.text)
+	end
+	paintStraight()
+	straightBtn.MouseButton1Click:Connect(function()
+		scriptSettings.sitStraight = not (scriptSettings.sitStraight ~= false)
+		paintStraight(); saveSettings()
+	end)
 	SM.apply = function(mode)
 		SM.mode = mode
 		local anm = mode == "ANM"
@@ -5111,6 +5128,7 @@ do
 			local character = lp.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 			if not humanoid or not humanoid.Sit or humanoid.SeatPart or humanoid.Health <= 0 then return end
+			if scriptSettings.sitStraight == false then return end
 			local root = humanoid.RootPart
 			if not root or root.Anchored then return end
 			local spin = root.AssemblyAngularVelocity
