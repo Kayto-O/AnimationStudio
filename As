@@ -434,7 +434,7 @@ local function playSetting(key)
 end
 
                                                                                                          
-local SCRIPT_VERSION = "1.3.6"
+local SCRIPT_VERSION = "1.3.7"
 
 local function saveSettings() saveJSON(SETTINGS_FILE, scriptSettings) end
 
@@ -7666,6 +7666,9 @@ local logScroll = new("ScrollingFrame", {Size = UDim2.fromScale(1, 1), Backgroun
 pad(logScroll, s(14), s(14), s(10), s(10))
 local LOG_TEXT = table.concat({
 	'<b>What\'s new</b>',
+	'',
+	'<b>v1.3.7</b>',
+	'•  <b>New: Sit Upright (EMO).</b> Turn it on in Settings to keep your avatar sitting straight. Turn it off and your avatar sits naturally. On by default.',
 	'',
 	'<b>v1.3.6</b>',
 	'•  <b>New: Sit button / keybind (EMO, Sit Edit).</b> Sit or stand in one press. Phones and tablets get a button on screen that you can drag. PC gets a keybind (V by default) that you can change.',
